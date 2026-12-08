@@ -4,7 +4,7 @@
 # Sub-modes (first argument):
 #   (none)               interactive fzf picker
 #   --list               print fzf rows: pane_id<TAB>formatted row
-#   --preview <pane_id>  print metadata for one pane
+#   --preview <pane_id>  print session summary for one pane
 #   --kill <pane_id>     confirm on stdin, then kill the pane
 
 mi5_picker_wait_key() {
@@ -68,49 +68,84 @@ mi5_picker_list() {
     done
 }
 
+# Usage: mi5_picker_last_entry <file> <type>
+# Prints the last transcript line of that type. grep filters first: files can be
+# several MB.
+mi5_picker_last_entry() {
+  grep -F "{\"type\":\"$2\"" "$1" 2>/dev/null | tail -n 1
+}
+
+# Usage: mi5_picker_json_string <json line> <key>
+# Prints the string value of key, with control characters removed.
+# Titles are untrusted: no escape codes may pass through.
+mi5_picker_json_string() {
+  local re="\"$2\":\"(([^\"\\\\]|\\\\.)*)\"" value
+  [[ $1 =~ $re ]] || return 0
+  value=${BASH_REMATCH[1]}
+  value=${value//\\\"/\"}
+  value=${value//\\\\/\\}
+  printf '%s' "${value//[[:cntrl:]]/}"
+}
+
+# Session summary from the agent transcript (JSONL). Last entry of each type wins.
 mi5_picker_preview() {
   local pane_id=$1
   local state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/tmux-mi5
-  local server_pid file
-  server_pid=$(tmux display -p '#{pid}')
-  file=$state_dir/${server_pid}-${pane_id#%}
-
-  local state='' result='' error='' agent='' updated='' cwd='' key value
+  local file key value transcript=''
+  file=$state_dir/$(tmux display -p '#{pid}')-${pane_id#%}
   if [[ -r $file ]]; then
     while IFS='=' read -r key value; do
-      case $key in
-        state) state=$value ;;
-        result) result=$value ;;
-        error) error=$value ;;
-        agent) agent=$value ;;
-        updated) updated=$value ;;
-        cwd) cwd=$value ;;
-      esac
+      [[ $key == transcript ]] && transcript=$value
     done <"$file"
-  else
-    local row_pane
-    # Tab is IFS whitespace and would collapse empty fields; use US (0x1f).
-    while IFS=$'\037' read -r row_pane state result agent updated cwd; do
-      [[ $row_pane == "$pane_id" ]] && break
-    done < <(mi5_state_list | tr '\t' '\037')
   fi
 
-  local updated_iso=''
-  if [[ $updated =~ ^[0-9]+$ ]]; then
-    updated_iso=$(TZ=UTC printf '%(%Y-%m-%dT%H:%M:%SZ)T' "$updated")
-  else
-    updated_iso=$updated
+  # Character counts need a UTF-8 locale.
+  local LC_ALL=${LC_ALL:-} locale_name
+  if [[ $(locale charmap 2>/dev/null) != UTF-8 ]]; then
+    for locale_name in C.UTF-8 en_US.UTF-8; do
+      if [[ $(LC_ALL=$locale_name locale charmap 2>/dev/null) == UTF-8 ]]; then
+        LC_ALL=$locale_name
+        break
+      fi
+    done
   fi
 
-  printf 'pane:     %s\n' "$pane_id"
-  printf 'state:    %s\n' "$state"
-  printf 'result:   %s\n' "${result:--}"
-  if [[ -n $error ]]; then
-    printf 'error:    %s\n' "$error"
+  local title='' pr='' line number repository
+  if [[ -n $transcript && -r $transcript ]]; then
+    line=$(mi5_picker_last_entry "$transcript" custom-title)
+    title=$(mi5_picker_json_string "$line" customTitle)
+    if [[ -z $title ]]; then
+      line=$(mi5_picker_last_entry "$transcript" ai-title)
+      title=$(mi5_picker_json_string "$line" aiTitle)
+    fi
+
+    line=$(mi5_picker_last_entry "$transcript" pr-link)
+    repository=$(mi5_picker_json_string "$line" prRepository)
+    if [[ $line =~ \"prNumber\":([0-9]+) ]]; then
+      number=${BASH_REMATCH[1]}
+      pr=$repository#$number
+    fi
   fi
-  printf 'agent:    %s\n' "$agent"
-  printf 'cwd:      %s\n' "$cwd"
-  printf 'updated:  %s\n' "$updated_iso"
+
+  if [[ -z $title && -z $pr ]]; then
+    echo 'No summary'
+    return 0
+  fi
+
+  # 320 visible characters in total. The PR line is never cut, so the title
+  # gets what is left (minus 1 for the newline between the lines).
+  local limit=320
+  if [[ -n $pr ]]; then
+    limit=$((limit - ${#pr} - 1))
+  fi
+  title=${title:0:limit > 0 ? limit : 0}
+
+  if [[ -n $title ]]; then
+    printf '\e[1m%s\e[0m\n' "$title"
+  fi
+  if [[ -n $pr ]]; then
+    printf '\e[36m%s\e[0m\n' "$pr"
+  fi
 }
 
 mi5_picker_kill() {

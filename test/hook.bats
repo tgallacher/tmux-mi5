@@ -73,6 +73,16 @@ teardown() {
   [ ! -f "$FILE" ]
 }
 
+@test "hook stores transcript_path as transcript" {
+  "$MI5" hook claude Stop <<< '{"session_id":"s","transcript_path":"/tmp/t.jsonl"}'
+  grep -qx 'transcript=/tmp/t.jsonl' "$FILE"
+}
+
+@test "hook leaves transcript empty when the payload has no transcript_path" {
+  "$MI5" hook claude Stop <<< '{}'
+  grep -qx 'transcript=' "$FILE"
+}
+
 @test "MI5_DEBUG=1 appends to debug.log" {
   MI5_DEBUG=1 "$MI5" hook claude Stop <<< '{"a":1}'
   grep -q 'claude Stop {"a":1}' "$XDG_STATE_HOME/tmux-mi5/debug.log"

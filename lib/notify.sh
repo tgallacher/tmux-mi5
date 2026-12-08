@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # Desktop notifications. Sourced by bin/mi5. Bash 4+.
 #
 # Public: mi5_notify <title> <body>

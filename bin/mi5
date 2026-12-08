@@ -71,12 +71,15 @@ mi5_hook_state() {
 mi5_hook_update() {
   local agent=$1 event=$2 payload=$3 new_state=$4
   local result="" error="" error_re='"error"[[:space:]]*:[[:space:]]*"([^"]*)"'
+  local transcript="" transcript_re='"transcript_path"[[:space:]]*:[[:space:]]*"([^"]*)"'
   local file prev_state="" prev_result="" session window cwd
 
   if [[ $event == StopFailure ]]; then
     result=error
     [[ $payload =~ $error_re ]] && error=${BASH_REMATCH[1]}
   fi
+
+  [[ $payload =~ $transcript_re ]] && transcript=${BASH_REMATCH[1]}
 
   file=$(mi5_state_file "$TMUX_PANE")
   if mi5_state_load "$file"; then
@@ -88,7 +91,7 @@ mi5_hook_update() {
     tmux display-message -p -t "$TMUX_PANE" \
       '#{session_name}'$'\t''#{window_index}'$'\t''#{pane_current_path}'
   )
-  mi5_state_write "$TMUX_PANE" "$new_state" "$result" "$error" "$agent" "$session" "$window" "$cwd"
+  mi5_state_write "$TMUX_PANE" "$new_state" "$result" "$error" "$agent" "$session" "$window" "$cwd" "$transcript"
 
   if [[ $new_state != working && ( $new_state != "$prev_state" || $result != "$prev_result" ) ]]; then
     mi5_hook_notify "$agent" "$session" "$window" "$new_state" "$error"

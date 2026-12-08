@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Per-pane state files. One file per pane: <state_dir>/<server_pid>-<pane_number>.
-# Content: key=value lines (state, result, error, agent, updated, session, window, cwd).
+# Content: key=value lines (state, result, error, agent, updated, session, window, cwd, transcript).
 
 # Filled by mi5_state_load.
 declare -gA MI5_STATE=()
@@ -31,7 +31,7 @@ mi5_state_load() {
   done < "$1"
 }
 
-# Usage: mi5_state_write <pane_id> <state> <result> <error> <agent> <session> <window> <cwd>
+# Usage: mi5_state_write <pane_id> <state> <result> <error> <agent> <session> <window> <cwd> [transcript]
 # Atomic: temp file in the same directory, then mv.
 mi5_state_write() {
   local file tmp
@@ -46,6 +46,7 @@ mi5_state_write() {
     printf 'session=%s\n' "${6//$'\n'/ }"
     printf 'window=%s\n' "${7//$'\n'/ }"
     printf 'cwd=%s\n' "${8//$'\n'/ }"
+    printf 'transcript=%s\n' "${9//$'\n'/ }"
   } > "$tmp"
   mv "$tmp" "$file"
 }

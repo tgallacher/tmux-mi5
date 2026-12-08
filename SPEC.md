@@ -109,11 +109,25 @@ Claude Code research (docs read 2026-12-07 at code.claude.com/docs/en/hooks; `Pe
 - Gap: `Stop` does not fire on user interrupt. State stays `working`. `PostToolUseFailure` has optional `is_interrupt`. Unverified if it covers a mid-turn Esc.
 - Gap: user denying a permission prompt has no event. State stays `needs-input` until the next `PostToolUse`, `Stop` or `UserPromptSubmit`.
 - `SessionEnd` `reason`: clear, resume, logout, prompt_input_exit, other. Ctrl-C behaviour undocumented. Process check covers it.
+- Hook stdin also has `transcript_path` (per docs; not yet seen in mi5 debug logs). Path: `~/.claude/projects/<encoded-cwd>/<session_id>.jsonl`.
+
+Claude Code transcript entries (local check 2026-12-08, 30 most recent transcripts; format is internal and undocumented, may change):
+
+| `type` | Fields | Notes |
+|--------|--------|-------|
+| `pr-link` | `prUrl`, `prNumber`, `prRepository`, `timestamp` | Written when the session links a PR |
+| `custom-title` | `customTitle` | Set by `/rename` |
+| `ai-title` | `aiTitle` | Generated title |
+| `agent-name` | `agentName` | Same value as `customTitle` in samples. Not used |
+| `last-prompt` | `lastPrompt` | Last user prompt. Not used |
+
+- Entries repeat (one file had 69 `ai-title` lines). Last entry of a type wins.
+- No `type: summary` entry seen.
 
 ### 3.3 State store
 
 - One file per pane: `<state_dir>/<server_pid>-<pane_number>` (pane id without `%`, e.g. `%17` on server pid 4242 is `4242-17`). Pane ids reset on server restart; server pid disambiguates.
-- Content `key=value`: `state`, `result`, `error` (error code or empty), `agent`, `updated` (epoch seconds; shown to the user as ISO 8601 UTC), `session`, `window`, `cwd`.
+- Content `key=value`: `state`, `result`, `error` (error code or empty), `agent`, `updated` (epoch seconds; shown to the user as ISO 8601 UTC), `session`, `window`, `cwd`, `transcript` (agent transcript path from hook stdin `transcript_path`; empty if not given).
 - Atomic write: temp file then `mv`.
 - Internal interface (between libs):
   - `mi5_state_list`: TSV `pane_id state result agent updated cwd`, current server only.
@@ -162,7 +176,20 @@ Decided:
 - `prefix + g` opens `tmux display-popup` running fzf. Always opens, even with zero or one agent.
 - Scope: all agent panes, all sessions. No scope toggle.
 - Row: state, agent, session:window.pane, cwd, age.
-- Preview: metadata only (state, result, agent, cwd, `updated` timestamp). No `capture-pane`.
+- Preview: session summary (changed 2026-12-08; old metadata preview duplicated the row). No `capture-pane`.
+  - Source: transcript file from state key `transcript`. Read when the preview opens, so it is always current.
+  - Use the last entry of each type (see 3.2).
+  - Line 1, title: `custom-title` `customTitle`, else `ai-title` `aiTitle`. Bold (`\e[1m`).
+  - Line 2, PR: `pr-link` as `<prRepository>#<prNumber>` (e.g. `supabase/postgres#2763`). Cyan (`\e[36m`). Shown only if set. A `pr-link` does not mean the session made the PR (review sessions write one too), so the title stays.
+  - Either line can show without the other.
+  - fzf renders ANSI colour in the preview window. No extra flag needed.
+  - Limit: 320 visible characters for the whole preview (escape codes not counted). Cut the title to fit; the PR line is not cut.
+  - Fallback: `No summary` when transcript key empty, file missing or unreadable, or no title and no PR. Covers non-Claude agents.
+  - Example:
+    ```
+    PostgreSQL logrotate 90-day retention     (bold)
+    supabase/postgres#2763                    (cyan)
+    ```
 - Enter: jump (`switch-client`, `select-window`, `select-pane`).
 - Kill pane: `ctrl-x`, active only inside the picker. Asks `Kill <session:window.pane>? [y/N]` first (fzf `execute` runs `mi5 picker --kill`, which reads one key). Only `y` kills; then list reloads.
 - Empty list: popup shows `No agents running` and closes on any key.
@@ -192,6 +219,7 @@ Approach: build in slices, riskiest first. Each slice ends with one check. Updat
 | 3 | Notifications | `lib/notify.sh`: macOS backend. Fire on `needs-input` and `done` | User sees a real notification on macOS |
 | 4 | Picker | `lib/picker.sh`: fzf list, sort, metadata preview, jump, `ctrl-x` kill with `[y/N]`, empty state | Manual run with two agents in different sessions |
 | 5 | TPM entry and docs | `mi5.tmux`, `lib/options.sh`, `@mi5_*` options, README, `hooks/` snippets, LICENSE | Fresh TPM install works from README alone |
+| 6 | Picker summary preview | Hook stores `transcript`. `mi5 picker --preview` shows summary per 3.6 | bats: title priority (custom over ai), title only, PR only, both, 320-char cut, each fallback. Manual: preview shows title in a live Claude session; `/rename` changes it |
 
 Status (2026-12-08):
 - Slices 1-4 code written. `bats test/`: 28/28 pass (bats 1.14.0, macOS). shellcheck clean on `bin/mi5`, `lib/*.sh`.
