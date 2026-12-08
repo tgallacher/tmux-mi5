@@ -32,6 +32,13 @@ mi5_picker_pane_label() {
   tmux display -p -t "$1" '#{session_name}:#{window_index}.#{pane_index}' 2>/dev/null
 }
 
+# Usage: mi5_picker_pad <value> <width>
+# Prints value right-padded with spaces to width characters, not bytes.
+# Needs a UTF-8 locale (set by the caller).
+mi5_picker_pad() {
+  printf '%s%*s' "$1" $(($2 - ${#1})) ''
+}
+
 mi5_picker_list() {
   if declare -F mi5_gc >/dev/null; then
     mi5_gc
@@ -65,18 +72,40 @@ mi5_picker_list() {
     sort -t $'\t' -k1,1n -k6,6nr |
     cut -f2- |
     tr '\t' '\037' |
-    while IFS=$'\037' read -r pane_id state result agent updated cwd transcript; do
-      marker=$state
-      if [[ $state == "done" && $result == error ]]; then
-        marker='done!'
-      fi
-      label=$(mi5_picker_pane_label "$pane_id")
-      label=${label:-$pane_id}
-      age=$(mi5_picker_age $((now - updated)))
-      printf '%s\t%-4s  %-11s %-8s %-18s %-30s %s\n' \
-        "$pane_id" "$age" "$marker" "$agent" "$label" "${cwd/#"$HOME"/\~}" \
-        "$(mi5_picker_summary "$transcript")"
-    done
+    {
+      local -a ids=() ages=() markers=() agents=() labels=() cwds=() summaries=()
+      local w_agent=0 w_label=0 w_cwd=0 i
+      while IFS=$'\037' read -r pane_id state result agent updated cwd transcript; do
+        marker=$state
+        if [[ $state == "done" && $result == error ]]; then
+          marker='done!'
+        fi
+        label=$(mi5_picker_pane_label "$pane_id")
+        label=${label:-$pane_id}
+        age=$(mi5_picker_age $((now - updated)))
+        cwd=${cwd/#"$HOME"/\~}
+        ids+=("$pane_id")
+        ages+=("$age")
+        markers+=("$marker")
+        agents+=("$agent")
+        labels+=("$label")
+        cwds+=("$cwd")
+        summaries+=("$(mi5_picker_summary "$transcript")")
+        ((${#agent} > w_agent)) && w_agent=${#agent}
+        ((${#label} > w_label)) && w_label=${#label}
+        ((${#cwd} > w_cwd)) && w_cwd=${#cwd}
+      done
+      # Pad by characters (printf pads by bytes). Summary is last, unpadded.
+      for i in "${!ids[@]}"; do
+        printf '%s\t%-4s  %-11s ' "${ids[i]}" "${ages[i]}" "${markers[i]}"
+        mi5_picker_pad "${agents[i]}" "$w_agent"
+        printf ' '
+        mi5_picker_pad "${labels[i]}" "$w_label"
+        printf ' '
+        mi5_picker_pad "${cwds[i]}" "$w_cwd"
+        printf ' %s\n' "${summaries[i]}"
+      done
+    }
 }
 
 # Usage: mi5_picker_last_entry <file> <type>

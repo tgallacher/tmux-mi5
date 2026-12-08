@@ -80,6 +80,34 @@ teardown() {
   [[ ${lines[2]} == *"AI title"*"supabase/postgres#2763"* ]]
 }
 
+# Prints the 0-based visible column where the summary starts in a row.
+summary_column() {
+  local plain=${1#*$'\t'}
+  plain=$(printf '%s' "$plain" | sed $'s/\e\\[[0-9;]*m//g')
+  local prefix=${plain%%SUMMARY*}
+  printf '%s' "${#prefix}"
+}
+
+@test "--list aligns the summary column when a cwd exceeds 30 characters" {
+  long=/very/long/path/that/is/over/thirty/characters/deep
+  write_transcript '{"type":"ai-title","aiTitle":"SUMMARY"}'
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_A" working "" claude $((NOW - 60)) "$long" "$TRANSCRIPT" \
+    "$PANE_B" working "" codex $((NOW - 30)) /a "$TRANSCRIPT" >"$LIST_FILE"
+  run mi5_picker --list
+  [ "${#lines[@]}" -eq 2 ]
+  [ "$(summary_column "${lines[0]}")" -eq "$(summary_column "${lines[1]}")" ]
+}
+
+@test "--list aligns the summary column by characters for multibyte cwds" {
+  write_transcript '{"type":"ai-title","aiTitle":"SUMMARY"}'
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_A" working "" claude $((NOW - 60)) /café/éééé "$TRANSCRIPT" \
+    "$PANE_B" working "" claude $((NOW - 30)) /abcdefghij "$TRANSCRIPT" >"$LIST_FILE"
+  run mi5_picker --list
+  [ "$(summary_column "${lines[0]}")" -eq "$(summary_column "${lines[1]}")" ]
+}
+
 # Writes a fixture transcript from the given JSONL lines; sets $TRANSCRIPT.
 # Points the fake state list for $PANE_B at it.
 write_transcript() {
@@ -98,10 +126,9 @@ set_transcript() {
 row_summary() {
   local row
   row=$(mi5_picker --list)
-  # Skip pane id and tab, then age (4), 2 spaces, state (11), agent (8),
-  # label (18), cwd (30) and 4 single spaces: 77 characters.
-  row=${row#*$'\t'}
-  printf '%s' "${row:77}"
+  # Drop everything up to and including the cwd and its separator. Width-
+  # independent: the fixture cwd is /srv/x.
+  printf '%s' "${row#*"/srv/x "}"
 }
 
 AI='{"type":"ai-title","aiTitle":"AI title","sessionId":"s"}'

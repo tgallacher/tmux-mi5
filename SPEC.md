@@ -177,7 +177,7 @@ Decided:
 - Scope: all agent panes, all sessions. No scope toggle.
 - Row (one line, changed 2026-12-08): age, state, agent, session:window.pane, cwd, summary. No preview window; the summary moved into the row as the last column. No `capture-pane`.
   - Age: first column, width 4, left-aligned (`%-4s`). Two spaces separate age from state.
-  - State, agent, session:window.pane, cwd: as before (padded columns).
+  - State: fixed width. Agent, session:window.pane, cwd: pad to the longest value in the list (counted in characters). Summary column always lines up.
   - Summary: last column, so a long summary never pushes other columns out.
   - One line: a row never contains a newline. Title and PR sit on the same line, separated by two spaces. fzf does not wrap rows (default); the terminal width clips the rest.
   - Summary source: transcript file from state key `transcript`. Read when the list is built (`--list`), so it is current on every open and reload.
@@ -240,7 +240,7 @@ Status (2026-12-08):
 - Slice 3: DONE (2026-12-08). `lib/notify.sh` uses `osascript`. User confirmed a real notification from `mi5_notify` arrived (13:18 UTC). Not yet confirmed from a live agent hook.
 - Slice 4: interactive fzf UI, Enter jump, `display-popup` not run manually.
 - Slice 5: code DONE (2026-12-08): `mi5.tmux`, `README.md`, `LICENSE`. Binding verified on isolated tmux server. Exit check (fresh TPM install by user from README) NOT done. README uses placeholder `<owner>/tmux-mi5`.
-- Slice 6: code DONE (2026-12-08). Row summary per 3.6. `bats test/`: 42/42 pass. shellcheck: clean. Manual exit check (live fzf popup, ANSI colour render in rows, `/rename`) NOT done. Parser: bash regex, no jq; only `\"` and `\\` unescaped, other JSON escapes show as literal text.
+- Slice 6: code DONE (2026-12-08). Row summary per 3.6. `bats test/`: 44/44 pass. shellcheck: clean. Manual exit check (live fzf popup, ANSI colour render in rows, `/rename`) NOT done. Parser: bash regex, no jq; only `\"` and `\\` unescaped, other JSON escapes show as literal text.
 - Slice 7: code DONE (2026-12-08). `bats test/` 40/40; shellcheck clean. Manual exit check (live popup, state change, loop gone after close) NOT done.
 - Known limit: gc matches `pane_current_command` to agent name. Works for native `claude` on macOS (shows `claude`). npm installs may show `node` and get removed.
 - OUTSTANDING FIX: spurious `needs-input` notification. `PermissionRequest` fires even when Claude auto mode approves the call, so `needs-input` notifies at once, then `PostToolUse` sets `working` and `Stop` sets `done` (two notifications back to back). Planned fix: debounce. On a change into `needs-input`, `mi5_hook_update` starts a detached background job that sleeps `@mi5_input_delay` seconds (default about 3), reloads the state file, and notifies only if the state is still `needs-input` and unchanged. `done` still notifies at once. Cost: real prompts notify late by the delay. Alternative (rejected unless verified): skip when payload `permission_mode` is `auto`; misses classifier-blocked prompts and the field is unverified. Needs: option in README and `lib/options.sh`, bats test (state flips to `working` within the delay, no notification).
