@@ -195,9 +195,10 @@ Decided:
     ```
 - Enter: jump (`switch-client`, `select-window`, `select-pane`).
 - Kill pane: `ctrl-x`, active only inside the picker. Asks `Kill <session:window.pane>? [y/N]` first (fzf `execute` runs `mi5 picker --kill`, which reads one key). Only `y` kills; then list reloads.
-- Live refresh (planned, slice 7): rows update while the picker is open.
-  - Mechanism: fzf `--listen=<port>` (HTTP API, fzf 0.36+). A background loop in `mi5_picker_interactive` runs `curl -XPOST localhost:<port> -d 'reload("$MI5_BIN" picker --list)'` every 1 s.
-  - `--track` (fzf 0.34+) keeps the cursor on the same pane when rows re-sort.
+- Live refresh (slice 7, code done 2026-12-08): rows update while the picker is open.
+  - Mechanism: fzf `--listen=<port>` (HTTP API, fzf 0.36+). A background loop in `mi5_picker_interactive` runs `curl -XPOST localhost:<port> -d 'reload-sync("$MI5_BIN" picker --list)'` every 1 s. `reload-sync` (fzf 0.41+) keeps the old rows on screen until the new list is complete. Plain `reload` blanks the list while `--list` runs, which flashed every second. fzf shows a spinner in the info line during each reload and the terminal cursor jumps to it; `--info=hidden` removes the spinner (and the match count).
+  - Change-only (2026-12-08): the loop builds the list itself each tick and posts `reload-sync(cat <tmpfile>)` only if it differs from the last list. Any reload redraws and shifts the cursor and typed-text shade, so unchanged ticks post nothing. Seconds-age (`42s`) is masked in the comparison; it updates on the next real change or minute tick. A GET probe each tick ends the loop when fzf is gone. Slice 6 moves age to the first column: update the mask (`sed` in `mi5_picker_interactive`) when merging.
+  - `--track` (fzf 0.34+) with `--id-nth=1` (pane id; age column changes every reload) keeps the cursor on the same pane when rows re-sort.
   - Port: random in 20000-39999. No retry on collision in v1.
   - Loop exits when `curl` fails (fzf gone). A `RETURN` trap also kills it.
   - Existing `ctrl-x` bind unchanged. Do not reload while the `[y/N]` prompt is open (it runs in `execute`, which blocks fzf, so no extra code needed; verify).
@@ -241,6 +242,7 @@ Status (2026-12-08):
 - Slice 5: code DONE (2026-12-08): `mi5.tmux`, `README.md`, `LICENSE`. Binding verified on isolated tmux server. Exit check (fresh TPM install by user from README) NOT done. README uses placeholder `<owner>/tmux-mi5`.
 - Slice 6: code DONE (2026-12-08). `bats test/`: 40/40 pass; shellcheck clean. `--preview` run on a real transcript printed bold title + cyan `supabase/postgres#2763`. Manual exit check (live fzf popup, ANSI colour render, `/rename`) NOT done. Parser: bash regex, no jq; only `\"` and `\\` unescaped, other JSON escapes show as literal text. The 320 limit counted the newline between lines. SUPERSEDED 2026-12-08: preview removed, summary now a row column (see 3.6); code not yet updated.
 - OUTSTANDING FIX: spurious `needs-input` notification. `PermissionRequest` fires even when Claude auto mode approves the call, so `needs-input` notifies at once, then `PostToolUse` sets `working` and `Stop` sets `done` (two notifications back to back). Planned fix: debounce. On a change into `needs-input`, `mi5_hook_update` starts a detached background job that sleeps `@mi5_input_delay` seconds (default about 3), reloads the state file, and notifies only if the state is still `needs-input` and unchanged. `done` still notifies at once. Cost: real prompts notify late by the delay. Alternative (rejected unless verified): skip when payload `permission_mode` is `auto`; misses classifier-blocked prompts and the field is unverified. Needs: option in README and `lib/options.sh`, bats test (state flips to `working` within the delay, no notification).
+- Slice 7: code DONE (2026-12-08). `bats test/` 40/40; shellcheck clean. Manual exit check (live popup, state change, loop gone after close) NOT done.
 - Known limit: gc matches `pane_current_command` to agent name. Works for native `claude` on macOS (shows `claude`). npm installs may show `node` and get removed.
 
 ## 5. Out of scope for v1 (revisit in a future version)

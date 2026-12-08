@@ -182,9 +182,37 @@ mi5_picker_interactive() {
     return 0
   fi
 
+  # Live refresh: poll the list once per second; reload fzf only when it changed
+  # (a reload redraws the screen, which shifts the cursor and typed text shade).
+  # Seconds-age (`42s`, last column) is masked in the comparison so rows do not
+  # reload every second; it refreshes on the next real change or minute tick.
+  # ponytail: 1 s poll runs gc + list each tick; have state writers POST on change if cost shows.
+  # ponytail: random port, no retry on collision.
+  local port=$((RANDOM % 20000 + 20000)) refresher feed
+  feed=$(mktemp)
+  (
+    last=$(sed -E 's/[0-9]+s$/s/' <<<"$rows")
+    while sleep 1; do
+      # GET probe: exits the loop once fzf is gone.
+      curl -s "localhost:$port" >/dev/null || exit 0
+      new=$(mi5_picker_list)
+      key=$(sed -E 's/[0-9]+s$/s/' <<<"$new")
+      [[ $key == "$last" ]] && continue
+      last=$key
+      printf '%s\n' "$new" >"$feed"
+      curl -s -XPOST "localhost:$port" \
+        -d "reload-sync(cat '$feed')" >/dev/null || exit 0
+    done
+  ) &
+  refresher=$!
+  # shellcheck disable=SC2064
+  trap "kill $refresher 2>/dev/null; rm -f '$feed'" RETURN
+
   selected=$(
     printf '%s\n' "$rows" |
       fzf --delimiter=$'\t' --with-nth=2 --no-sort --ansi \
+        --listen="$port" --track --id-nth=1 \
+        --info=hidden \
         --header='enter: jump  ctrl-x: kill pane' \
         --preview="\"$MI5_BIN\" picker --preview {1}" \
         --preview-window=right:40%:wrap \
