@@ -1,6 +1,6 @@
 # tmux-mi5 Spec
 
-> Living document. Status: DRAFT. Last updated: 2026-12-07.
+> Living document. Status: DRAFT. Last updated: 2026-12-08.
 
 
 ## 1. Repo structure
@@ -13,11 +13,10 @@ tmux-mi5/
 ├── lib/
 │   ├── options.sh        # Read @mi5_* options with defaults
 │   ├── state.sh          # Read/write/clean per-pane state files
-│   ├── notify.sh         # OSC 777 notification to client ttys
+│   ├── notify.sh         # osascript notification
 │   └── picker.sh         # fzf picker
 ├── hooks/                # Copy-paste agent config snippets
-│   ├── claude.json
-│   └── codex.toml
+│   └── claude.json
 ├── test/                 # bats tests
 ├── LICENSE               # MIT
 ├── SPEC.md
@@ -32,7 +31,7 @@ tmux-mi5/
 A Tmux plugin to simplify and manage agents working on awesome stuff.
 
 - tmux plugin (TPM), pure Bash 4+.
-- Monitors AI coding agents in tmux panes and across sessions: Claude Code, Codex.
+- Monitors AI coding agents in tmux panes and across sessions: Claude Code.
 - Agents push state through their hooks. No pane scraping.
 - Notifies the user only when an agent needs input or has finished (including failure). No notifications while working.
 - fzf popup lists agent panes and jumps to one.
@@ -44,17 +43,17 @@ A Tmux plugin to simplify and manage agents working on awesome stuff.
 |------|----------|
 | Form | TPM plugin |
 | Language | Bash 4+ (`#!/usr/bin/env bash`). macOS users need Homebrew bash |
-| Bash check | `mi5.tmux` and `bin/mi5` check `BASH_VERSINFO[0] >= 4` at start. If lower: `tmux display-message` and stderr print `tmux-mi5 needs Bash 4+ (found X). On macOS: brew install bash`; exit 1 |
+| Bash check | `mi5.tmux` and `bin/mi5` check `BASH_VERSINFO[0] >= 4` at start. If lower: message `tmux-mi5 needs Bash 4+ (found X). On macOS: brew install bash`; exit 1. `bin/mi5` prints it to stderr and (inside tmux) `tmux display-message`; `mi5.tmux` uses `tmux display-message` only |
 | tmux | 3.2+ (`display-popup`) |
 | License | MIT |
 | Platforms | macOS only (v1). Linux, WSL deferred |
-| Agents (v1) | Claude Code, Codex. Gemini CLI deferred |
+| Agents (v1) | Claude Code only. Gemini CLI deferred |
 | Detection | Hooks, agent-pushed |
 | Agents per pane | 1. State file is keyed by pane id; a later hook from another agent overwrites it |
 | States | `working`, `needs-input`, `done` (see 3.1) |
 | State store | Files in `${XDG_STATE_HOME:-~/.local/state}/tmux-mi5/` |
 | UI surfaces | fzf popup picker, desktop notifications |
-| Notifications | macOS only. OSC 777 escape written to attached client ttys (see 3.4). Always notify, even if pane focused |
+| Notifications | macOS only. `osascript` (see 3.4). Always notify, even if pane focused |
 | Picker | Requires fzf. Default key `prefix + g`. Design under discussion |
 | Hook setup | README snippets only |
 | Tests | bats. CI deferred |
@@ -84,15 +83,22 @@ A Tmux plugin to simplify and manage agents working on awesome stuff.
 - CLI: `mi5 hook <agent> <event>`; reads agent payload from stdin where provided.
 - Pane from `$TMUX_PANE`. No-op outside tmux.
 - Always exit 0. A hook must never break the agent.
-- Event mapping (to confirm by research):
+- Event mapping (Claude Code):
 
-| State | Claude Code | Codex |
-|-------|-------------|-------|
-| working | `UserPromptSubmit`, `PostToolUse` | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` hooks |
-| needs-input | `PermissionRequest`, `Notification` (`elicitation_dialog`) | `PermissionRequest` hook |
-| done | `Stop` | `Stop` hook (stdin JSON). `notify` (argv) is the alternative |
-| done (error) | `StopFailure` (`error`: rate_limit, authentication_failed, server_error, ...) | none documented. `PostModelRequest` has `status`/`error`, values undocumented |
-| cleared | `SessionEnd` (1.5 s default budget) + process check | `SessionEnd` hook (1 s timeout, `reason` always `other`) + process check |
+| State | Claude Code event |
+|-------|-------------------|
+| working | `UserPromptSubmit`, `PostToolUse` |
+| needs-input | `PermissionRequest`, `Notification` (`elicitation_dialog`) |
+| done | `Stop` |
+| done (error) | `StopFailure` (`error`: rate_limit, authentication_failed, server_error, ...) |
+| cleared | `SessionEnd` (1.5 s default budget) + process check |
+
+Claude Code live verification (2026-12-08, Claude Code 2.1.337, `MI5_DEBUG=1`):
+- Full cycle confirmed in pane `%116`: `UserPromptSubmit` (working), `PermissionRequest` (needs-input, notification sent), `PostToolUse` (working), `Stop` (done, notification sent), `SessionEnd` (state file deleted, `reason=prompt_input_exit`).
+- AskUserQuestion fires `PermissionRequest` with `tool_name=AskUserQuestion`. Already mapped to needs-input; no extra event needed.
+- `Notification` `permission_prompt` fires about 6 s after `PermissionRequest`; ignored as intended.
+- `Notification` `idle_prompt` fires about 60 s after `Stop`; ignored as intended.
+- Unexplained, not reproduced: in an earlier run (12:48-12:49 UTC) `PostToolUse` and `Stop` were logged for `%116` but the state file stayed `needs-input`. Errors were discarded then. Debug mode now logs hook env, stderr and the written state, so a repeat will show the cause.
 
 Claude Code research (docs read 2026-12-07 at code.claude.com/docs/en/hooks; `PermissionRequest`/`PreToolUse` sections came from fetch summaries):
 - Hooks: `~/.claude/settings.json` (also project and local settings, plugins). Command hooks get JSON on stdin with `session_id`, `cwd`, `hook_event_name`.
@@ -103,14 +109,6 @@ Claude Code research (docs read 2026-12-07 at code.claude.com/docs/en/hooks; `Pe
 - Gap: `Stop` does not fire on user interrupt. State stays `working`. `PostToolUseFailure` has optional `is_interrupt`. Unverified if it covers a mid-turn Esc.
 - Gap: user denying a permission prompt has no event. State stays `needs-input` until the next `PostToolUse`, `Stop` or `UserPromptSubmit`.
 - `SessionEnd` `reason`: clear, resume, logout, prompt_input_exit, other. Ctrl-C behaviour undocumented. Process check covers it.
-
-Codex research (docs read 2026-12-07, summarised by a small model; re-verify field names before coding):
-- Codex has a Claude-style hooks system: `hooks.json` or `[[hooks.<Event>]]` in `~/.codex/config.toml`; JSON on stdin; events include `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PostModelRequest`, `Stop`, `Interrupt`.
-- `notify` fires only `agent-turn-complete`, JSON as last argv argument. Not used; hooks cover it with one mechanism.
-- No event for "approval answered". Use `PostToolUse` or `UserPromptSubmit` to flip `needs-input` to `working`.
-- No documented failure event. `Stop` has no error field. Error detection for Codex is a gap.
-- `Interrupt` hook fires on user interrupt: candidate for `done`.
-- Docs: developers.openai.com/codex/hooks (redirects to learn.chatgpt.com/docs/hooks).
 
 ### 3.3 State store
 
@@ -131,23 +129,24 @@ Codex research (docs read 2026-12-07, summarised by a small model; re-verify fie
 - Fire on transition into `needs-input` and `done`.
 - Title: agent + session:window. Body: state (and result if error).
 - Platform: macOS only (v1).
-- Backend (decided 2026-12-08): OSC 777 terminal escape, written straight to each attached tmux client tty.
-  - Sequence: `ESC ] 777 ; notify ; <title> ; <body> BEL`.
-  - Targets: every tty from `tmux list-clients -F '#{client_tty}'`. No clients attached: nothing sent.
-  - No `allow-passthrough` needed (keeps tmux 3.2 minimum). No OS tool. Works over SSH.
-  - Sanitise: strip control characters (ESC, BEL, newlines) from title and body; replace `;` in the title.
-  - Requires a terminal with OSC 777 support. v1 target: Ghostty.
-  - Not used: `osascript`, `terminal-notifier` (unmaintained), OS-specific Linux/WSL tools.
-- Evidence (2026-12-08, macOS, Ghostty 1.4.0, tmux 3.7b):
+- Backend (decided 2026-12-08): `osascript -e 'display notification "<body>" with title "<title>"'`.
+  - Built into macOS. No dependency. Works from inside tmux. Terminal-independent.
+  - Notifications show under "Script Editor" in Notification Center.
+  - Escape `\` and `"` in title and body for the AppleScript string literal. Strip control characters. No `eval`.
+  - Run detached in the background; never block or fail the hook.
+  - Not used: OSC 777/9 terminal escapes (not shown in Ghostty), `terminal-notifier` (unmaintained).
+  - Limit: no notification when tmux runs on a remote host over SSH.
+- Evidence (2026-12-08, macOS, Ghostty 1.4.0, tmux 3.7b). Earlier "delivered" entries were misread: they came from another tool (Rex) via `osascript`, not from mi5 tests.
 
 | Candidate | Result |
 |-----------|--------|
-| `osascript` | Delivered to Notification Center; banner hidden by macOS settings |
-| OSC 777 to client tty | Delivered to Notification Center; banner hidden by macOS settings |
-| OSC 9 to client tty | Delivered to Notification Center; banner hidden by macOS settings |
+| `osascript` from inside tmux | WORKS: shown in Notification Center under Script Editor (13:13 UTC test, after user adjusted notification settings) |
+| `launchctl asuser <uid> osascript` | WORKS: same as above; not needed |
+| OSC 777 to client tty | NOT shown (several tests, incl. 13:15:48 UTC with Ghostty unfocused the whole time). One brief unidentified Ghostty banner seen once; not reproducible |
+| OSC 777 / OSC 9 to pane tty, plain and tmux-passthrough wrapped | NOT shown |
 | `terminal-notifier` | Rejected: unmaintained |
 
-- User setup note (README): if notifications land in Notification Center but no banner shows, set System Settings → Notifications → Ghostty → alert style to Banners or Alerts, and check Focus modes.
+- User setup note (README): if notifications land in Notification Center but no banner shows, set System Settings → Notifications → Script Editor → alert style to Banners or Alerts, and check Focus modes.
 
 ### 3.5 Cleanup (stale state)
 
@@ -165,7 +164,7 @@ Decided:
 - Row: state, agent, session:window.pane, cwd, age.
 - Preview: metadata only (state, result, agent, cwd, `updated` timestamp). No `capture-pane`.
 - Enter: jump (`switch-client`, `select-window`, `select-pane`).
-- Kill pane: `ctrl-x`, active only inside the picker. Asks `Kill <session:window.pane>? [y/N]` first (fzf header prompt). Only `y` kills; then list reloads.
+- Kill pane: `ctrl-x`, active only inside the picker. Asks `Kill <session:window.pane>? [y/N]` first (fzf `execute` runs `mi5 picker --kill`, which reads one key). Only `y` kills; then list reloads.
 - Empty list: popup shows `No agents running` and closes on any key.
 - Sort: `needs-input`, then `done`, then `working`.
 - Not included: clear-state action, quick reply, scope toggle.
@@ -188,28 +187,26 @@ Approach: build in slices, riskiest first. Each slice ends with one check. Updat
 
 | # | Slice | Scope | Exit check |
 |---|-------|-------|------------|
-| 1 | Hook to state file | `bin/mi5 hook`, `lib/state.sh`, Bash 4+ check. Wire real Claude Code and Codex hooks; log raw payloads | State file shows correct `working`, `needs-input`, `done` transitions in a real session. Section 3.2 corrected against logged payloads |
+| 1 | Hook to state file | `bin/mi5 hook`, `lib/state.sh`, Bash 4+ check. Wire real Claude Code hooks; log raw payloads | State file shows correct `working`, `needs-input`, `done` transitions in a real session. Section 3.2 corrected against logged payloads |
 | 2 | Cleanup | `mi5 gc`: pane gone, agent process gone, server pid changed | bats test for each case. Manual: kill a live agent, state file removed on next hook or picker open |
 | 3 | Notifications | `lib/notify.sh`: macOS backend. Fire on `needs-input` and `done` | User sees a real notification on macOS |
 | 4 | Picker | `lib/picker.sh`: fzf list, sort, metadata preview, jump, `ctrl-x` kill with `[y/N]`, empty state | Manual run with two agents in different sessions |
 | 5 | TPM entry and docs | `mi5.tmux`, `lib/options.sh`, `@mi5_*` options, README, `hooks/` snippets, LICENSE | Fresh TPM install works from README alone |
 
 Status (2026-12-08):
-- Slices 1-4 code written. `bats test/`: 34/34 pass (bats 1.14.0, macOS). shellcheck clean on `bin/mi5`, `lib/*.sh`.
-- Slice 1 exit check NOT done: no live run with real Claude Code hooks yet. Codex not installed; Codex path unverified.
-- Slice 3: REOPENED. Backend decided: OSC 777 to client ttys (3.4). `lib/notify.sh` to be rewritten; old osascript/Linux/WSL code removed.
+- Slices 1-4 code written. `bats test/`: 28/28 pass (bats 1.14.0, macOS). shellcheck clean on `bin/mi5`, `lib/*.sh`.
+- Slice 1: DONE (Claude Code live cycle verified 2026-12-08, see 3.2).
+- Slice 3: DONE (2026-12-08). `lib/notify.sh` uses `osascript`. User confirmed a real notification from `mi5_notify` arrived (13:18 UTC). Not yet confirmed from a live agent hook.
 - Slice 4: interactive fzf UI, Enter jump, `display-popup` not run manually.
-- Slice 5: not started.
+- Slice 5: code DONE (2026-12-08): `mi5.tmux`, `README.md`, `LICENSE`. Binding verified on isolated tmux server. Exit check (fresh TPM install by user from README) NOT done. README uses placeholder `<owner>/tmux-mi5`.
 - Known limit: gc matches `pane_current_command` to agent name. Works for native `claude` on macOS (shows `claude`). npm installs may show `node` and get removed.
 
 ## 5. Out of scope for v1 (revisit in a future version)
 
 1. Claude stuck states: interrupt leaves state at `working`; denied permission leaves `needs-input`. v1 accepts this. Options later: idle timeout, pane check.
-2. Codex error signal: none documented. v1 has no `result=error` for Codex. Option later: derive from `PostModelRequest.error`.
-3. Codex `Interrupt` hook mapping. v1 does not use it.
-4. Status bar segment.
-5. Gemini CLI, border indicators, `install-hooks`, CI, nested tmux, multiple agents per pane.
-6. Linux and WSL support (notifications, gc process names). Add after the macOS approach is solid.
+2. Status bar segment.
+3. Gemini CLI, border indicators, `install-hooks`, CI, nested tmux, multiple agents per pane.
+4. Linux and WSL support (notifications, gc process names). Add after the macOS approach is solid.
 
 ## 6. Open questions
 

@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# tmux-mi5 CLI dispatcher.
+#   mi5 hook <agent> <event>   record agent state (reads payload on stdin)
+#   mi5 gc                     delete stale state files
+#   mi5 picker [args...]       open the fzf picker
+
+if (( BASH_VERSINFO[0] < 4 )); then
+  message="tmux-mi5 needs Bash 4+ (found $BASH_VERSION). On macOS: brew install bash"
+  echo "$message" >&2
+  [[ -n ${TMUX:-} ]] && tmux display-message "$message"
+  exit 1
+fi
+
+# Resolve symlinks so MI5_ROOT is the real repo root.
+source_path=${BASH_SOURCE[0]}
+while [[ -L $source_path ]]; do
+  source_dir=$(cd -P "$(dirname "$source_path")" && pwd)
+  source_path=$(readlink "$source_path")
+  [[ $source_path == /* ]] || source_path=$source_dir/$source_path
+done
+source_dir=$(cd -P "$(dirname "$source_path")" && pwd)
+MI5_BIN="$source_dir/$(basename "$source_path")"
+MI5_ROOT=${source_dir%/*}
+export MI5_BIN MI5_ROOT
+
+for lib in "$MI5_ROOT"/lib/*.sh; do
+  # shellcheck disable=SC1090
+  [[ -f $lib ]] && source "$lib"
+done
+
+# Usage: mi5_hook <agent> <event>
+mi5_hook() {
+  local agent=$1 event=$2 payload=""
+  [[ -n ${TMUX_PANE:-} ]] || return 0
+  [[ -t 0 ]] || payload=$(cat)
+
+  if [[ ${MI5_DEBUG:-} == 1 ]]; then
+    printf '%s %s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$agent" "$event" \
+      "${payload//$'\n'/ }" >> "$(mi5_state_dir)/debug.log"
+  fi
+
+  local new_state
+  new_state=$(mi5_hook_state "$agent" "$event" "$payload")
+  case $new_state in
+    "") ;;
+    delete) mi5_state_delete "$TMUX_PANE" ;;
+    *) mi5_hook_update "$agent" "$event" "$payload" "$new_state" ;;
+  esac
+  if [[ ${MI5_DEBUG:-} == 1 ]]; then
+    printf '%s result pane=%s event=%s new_state=%s file=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      "$TMUX_PANE" "$event" "${new_state:-ignored}" \
+      "$(paste -sd' ' "$(mi5_state_file "$TMUX_PANE")" 2>&1)" >> "$(mi5_state_dir)/debug.log"
+  fi
+  mi5_gc
+}
+
+# Prints working | needs-input | done | delete, or nothing for ignored events.
+mi5_hook_state() {
+  local agent=$1 event=$2 payload=$3
+  local elicitation_re='"notification_type"[[:space:]]*:[[:space:]]*"elicitation_dialog"'
+  case $agent:$event in
+    claude:UserPromptSubmit | claude:PostToolUse) echo working ;;
+    claude:PermissionRequest) echo needs-input ;;
+    claude:Notification) [[ $payload =~ $elicitation_re ]] && echo needs-input ;;
+    claude:Stop | claude:StopFailure) echo "done" ;;
+    claude:SessionEnd) echo delete ;;
+  esac
+}
+
+# Usage: mi5_hook_update <agent> <event> <payload> <new_state>
+mi5_hook_update() {
+  local agent=$1 event=$2 payload=$3 new_state=$4
+  local result="" error="" error_re='"error"[[:space:]]*:[[:space:]]*"([^"]*)"'
+  local file prev_state="" prev_result="" session window cwd
+
+  if [[ $event == StopFailure ]]; then
+    result=error
+    [[ $payload =~ $error_re ]] && error=${BASH_REMATCH[1]}
+  fi
+
+  file=$(mi5_state_file "$TMUX_PANE")
+  if mi5_state_load "$file"; then
+    prev_state=${MI5_STATE[state]-}
+    prev_result=${MI5_STATE[result]-}
+  fi
+
+  IFS=$'\t' read -r session window cwd < <(
+    tmux display-message -p -t "$TMUX_PANE" \
+      '#{session_name}'$'\t''#{window_index}'$'\t''#{pane_current_path}'
+  )
+  mi5_state_write "$TMUX_PANE" "$new_state" "$result" "$error" "$agent" "$session" "$window" "$cwd"
+
+  if [[ $new_state != working && ( $new_state != "$prev_state" || $result != "$prev_result" ) ]]; then
+    mi5_hook_notify "$agent" "$session" "$window" "$new_state" "$error"
+  fi
+}
+
+# Usage: mi5_hook_notify <agent> <session> <window> <state> <error>
+mi5_hook_notify() {
+  local body=$4
+  [[ $(mi5_option notify on) == on ]] || return 0
+  [[ ",$(mi5_option notify_states needs-input,done)," == *",$4,"* ]] || return 0
+  declare -F mi5_notify > /dev/null || return 0
+  [[ -n $5 ]] && body="$4 (error: $5)"
+  mi5_notify "$1 $2:$3" "$body"
+}
+
+usage() {
+  echo "usage: mi5 hook <agent> <event> | mi5 gc | mi5 picker [args...]" >&2
+  exit 2
+}
+
+case ${1:-} in
+  hook)
+    # A hook must never break the agent: always exit 0, stay quiet.
+    # MI5_DEBUG=1: keep stderr in debug.log instead of discarding it.
+    hook_stderr=/dev/null
+    if [[ ${MI5_DEBUG:-} == 1 ]]; then
+      hook_stderr="$(mi5_state_dir)/debug.log"
+      printf '%s env pane=%s bash=%s tmux=%s pid=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        "${TMUX_PANE:-}" "$BASH_VERSION" "${TMUX:-}" "$$" >> "$hook_stderr"
+    fi
+    mi5_hook "${2:-}" "${3:-}" 2>> "$hook_stderr" || true
+    exit 0
+    ;;
+  gc)
+    mi5_gc
+    ;;
+  picker)
+    shift
+    if ! declare -F mi5_picker > /dev/null; then
+      echo "mi5: picker not available (lib/picker.sh missing)" >&2
+      exit 1
+    fi
+    mi5_picker "$@"
+    ;;
+  *)
+    usage
+    ;;
+esac
