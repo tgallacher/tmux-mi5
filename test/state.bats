@@ -24,10 +24,10 @@ teardown() {
 }
 
 @test "write then list round trip" {
-  mi5_state_write "$PANE" working "" "" claude t 0 /tmp
+  mi5_state_write "$PANE" working "" "" claude t 0 /tmp /tmp/t.jsonl
   run mi5_state_list
   [ "$status" -eq 0 ]
-  [[ $output == "$PANE"$'\t'working$'\t\t'claude$'\t'[0-9]*$'\t'/tmp ]]
+  [[ $output == "$PANE"$'\t'working$'\t\t'claude$'\t'[0-9]*$'\t'/tmp$'\t'/tmp/t.jsonl ]]
 }
 
 @test "state file is named server_pid-pane_number" {

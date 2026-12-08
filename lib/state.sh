@@ -56,7 +56,7 @@ mi5_state_delete() {
   rm -f "$(mi5_state_file "$1")"
 }
 
-# Prints: pane_id<TAB>state<TAB>result<TAB>agent<TAB>updated<TAB>cwd
+# Prints: pane_id<TAB>state<TAB>result<TAB>agent<TAB>updated<TAB>cwd<TAB>transcript
 # Only files of the current tmux server.
 mi5_state_list() {
   local dir pid file name
@@ -66,13 +66,14 @@ mi5_state_list() {
     [[ -f $file ]] || continue
     name=${file##*/}
     mi5_state_load "$file"
-    printf '%%%s\t%s\t%s\t%s\t%s\t%s\n' \
+    printf '%%%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
       "${name#*-}" \
       "${MI5_STATE[state]-}" \
       "${MI5_STATE[result]-}" \
       "${MI5_STATE[agent]-}" \
       "${MI5_STATE[updated]-}" \
-      "${MI5_STATE[cwd]-}"
+      "${MI5_STATE[cwd]-}" \
+      "${MI5_STATE[transcript]-}"
   done
 }
 

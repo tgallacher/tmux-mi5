@@ -4,7 +4,6 @@
 # Sub-modes (first argument):
 #   (none)               interactive fzf picker
 #   --list               print fzf rows: pane_id<TAB>formatted row
-#   --preview <pane_id>  print session summary for one pane
 #   --kill <pane_id>     confirm on stdin, then kill the pane
 
 mi5_picker_wait_key() {
@@ -41,7 +40,18 @@ mi5_picker_list() {
   local now
   printf -v now '%(%s)T' -1
 
-  local pane_id state result agent updated cwd marker label age
+  # Character counts in the summary need a UTF-8 locale.
+  local LC_ALL=${LC_ALL:-} locale_name
+  if [[ $(locale charmap 2>/dev/null) != UTF-8 ]]; then
+    for locale_name in C.UTF-8 en_US.UTF-8; do
+      if [[ $(LC_ALL=$locale_name locale charmap 2>/dev/null) == UTF-8 ]]; then
+        LC_ALL=$locale_name
+        break
+      fi
+    done
+  fi
+
+  local pane_id state result agent updated cwd transcript marker label age
   # Fields are split on US (0x1f): tab IFS would drop empty fields.
   # Prefix a sort rank, sort (rank asc, updated desc), then drop the rank.
   mi5_state_list |
@@ -55,7 +65,7 @@ mi5_picker_list() {
     sort -t $'\t' -k1,1n -k6,6nr |
     cut -f2- |
     tr '\t' '\037' |
-    while IFS=$'\037' read -r pane_id state result agent updated cwd; do
+    while IFS=$'\037' read -r pane_id state result agent updated cwd transcript; do
       marker=$state
       if [[ $state == "done" && $result == error ]]; then
         marker='done!'
@@ -63,8 +73,9 @@ mi5_picker_list() {
       label=$(mi5_picker_pane_label "$pane_id")
       label=${label:-$pane_id}
       age=$(mi5_picker_age $((now - updated)))
-      printf '%s\t%-11s %-8s %-18s %-30s %s\n' \
-        "$pane_id" "$marker" "$agent" "$label" "${cwd/#"$HOME"/\~}" "$age"
+      printf '%s\t%-4s  %-11s %-8s %-18s %-30s %s\n' \
+        "$pane_id" "$age" "$marker" "$agent" "$label" "${cwd/#"$HOME"/\~}" \
+        "$(mi5_picker_summary "$transcript")"
     done
 }
 
@@ -87,28 +98,11 @@ mi5_picker_json_string() {
   printf '%s' "${value//[[:cntrl:]]/}"
 }
 
-# Session summary from the agent transcript (JSONL). Last entry of each type wins.
-mi5_picker_preview() {
-  local pane_id=$1
-  local state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/tmux-mi5
-  local file key value transcript=''
-  file=$state_dir/$(tmux display -p '#{pid}')-${pane_id#%}
-  if [[ -r $file ]]; then
-    while IFS='=' read -r key value; do
-      [[ $key == transcript ]] && transcript=$value
-    done <"$file"
-  fi
-
-  # Character counts need a UTF-8 locale.
-  local LC_ALL=${LC_ALL:-} locale_name
-  if [[ $(locale charmap 2>/dev/null) != UTF-8 ]]; then
-    for locale_name in C.UTF-8 en_US.UTF-8; do
-      if [[ $(LC_ALL=$locale_name locale charmap 2>/dev/null) == UTF-8 ]]; then
-        LC_ALL=$locale_name
-        break
-      fi
-    done
-  fi
+# Usage: mi5_picker_summary <transcript_path>
+# One-line session summary from the agent transcript (JSONL). Last entry of
+# each type wins. Needs a UTF-8 locale for character counts (set by the caller).
+mi5_picker_summary() {
+  local transcript=${1:-}
 
   local title='' pr='' line number repository
   if [[ -n $transcript && -r $transcript ]]; then
@@ -128,23 +122,26 @@ mi5_picker_preview() {
   fi
 
   if [[ -z $title && -z $pr ]]; then
-    echo 'No summary'
+    printf 'No summary'
     return 0
   fi
 
-  # 320 visible characters in total. The PR line is never cut, so the title
-  # gets what is left (minus 1 for the newline between the lines).
+  # 320 visible characters in total. The PR is never cut, so the title gets
+  # what is left (minus 2 for the separator).
   local limit=320
   if [[ -n $pr ]]; then
-    limit=$((limit - ${#pr} - 1))
+    limit=$((limit - ${#pr} - 2))
   fi
   title=${title:0:limit > 0 ? limit : 0}
 
   if [[ -n $title ]]; then
-    printf '\e[1m%s\e[0m\n' "$title"
+    printf '\e[1m%s\e[0m' "$title"
+  fi
+  if [[ -n $title && -n $pr ]]; then
+    printf '  '
   fi
   if [[ -n $pr ]]; then
-    printf '\e[36m%s\e[0m\n' "$pr"
+    printf '\e[36m%s\e[0m' "$pr"
   fi
 }
 
@@ -214,8 +211,6 @@ mi5_picker_interactive() {
         --listen="$port" --track --id-nth=1 \
         --info=hidden \
         --header='enter: jump  ctrl-x: kill pane' \
-        --preview="\"$MI5_BIN\" picker --preview {1}" \
-        --preview-window=right:40%:wrap \
         --bind "ctrl-x:execute(\"$MI5_BIN\" picker --kill {1})+reload(\"$MI5_BIN\" picker --list)"
   ) || return 0
 
@@ -227,7 +222,6 @@ mi5_picker_interactive() {
 mi5_picker() {
   case ${1:-} in
     --list) mi5_picker_list ;;
-    --preview) mi5_picker_preview "${2:?pane id required}" ;;
     --kill) mi5_picker_kill "${2:?pane id required}" ;;
     *) mi5_picker_interactive ;;
   esac

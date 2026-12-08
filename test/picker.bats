@@ -23,10 +23,10 @@ setup() {
   export NOW
   # Fake state list: working (old), done+error (newer), needs-input, done (newest).
   export LIST_FILE="$BATS_TEST_TMPDIR/list.tsv"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$PANE_A" working "" claude $((NOW - 7200)) "$HOME/proj" \
-    "$PANE_B" "done" error claude $((NOW - 300)) /srv/x \
-    "$PANE_C" needs-input "" claude $((NOW - 30)) "$HOME" >"$LIST_FILE"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_A" working "" claude $((NOW - 7200)) "$HOME/proj" "" \
+    "$PANE_B" "done" error claude $((NOW - 300)) /srv/x "" \
+    "$PANE_C" needs-input "" claude $((NOW - 30)) "$HOME" "" >"$LIST_FILE"
 
   # shellcheck disable=SC2329
   mi5_state_list() { cat "$LIST_FILE"; }
@@ -49,9 +49,9 @@ teardown() {
 }
 
 @test "--list sorts newest first within a group" {
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$PANE_A" "done" "" claude $((NOW - 600)) /a \
-    "$PANE_B" "done" "" claude $((NOW - 60)) /b >"$LIST_FILE"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_A" "done" "" claude $((NOW - 600)) /a "" \
+    "$PANE_B" "done" "" claude $((NOW - 60)) /b "" >"$LIST_FILE"
   run mi5_picker --list
   [[ ${lines[0]} == "$PANE_B"$'\t'* ]]
   [[ ${lines[1]} == "$PANE_A"$'\t'* ]]
@@ -59,24 +59,49 @@ teardown() {
 
 @test "--list formats marker, live label, home as ~, age" {
   run mi5_picker --list
-  [[ ${lines[0]} == *needs-input*claude*alpha:0.1*"~"*30s ]]
-  [[ ${lines[1]} == *'done!'*claude*alpha:0.2*/srv/x*5m ]]
-  [[ ${lines[2]} == *working*claude*alpha:0.0*"~/proj"*2h ]]
+  [[ ${lines[0]} == *30s*needs-input*claude*alpha:0.1*"~"* ]]
+  [[ ${lines[1]} == *5m*'done!'*claude*alpha:0.2*/srv/x* ]]
+  [[ ${lines[2]} == *2h*working*claude*alpha:0.0*"~/proj"* ]]
 }
 
-# Writes the state file of $PANE_B with the given transcript path.
-write_state() {
-  local server_pid
-  server_pid=$(tmux display -p '#{pid}')
-  printf 'state=done\nagent=claude\ntranscript=%s\n' "$1" \
-    >"$XDG_STATE_HOME/tmux-mi5/${server_pid}-${PANE_B#%}"
+@test "--list puts age first, then two spaces, then state" {
+  run mi5_picker --list
+  [[ ${lines[0]} == "$PANE_C"$'\t'"30s   needs-input "* ]]
+  [[ ${lines[1]} == "$PANE_B"$'\t'"5m    done! "* ]]
+}
+
+@test "--list gives one line per agent, summaries included" {
+  write_transcript "$AI" "$PR"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_A" working "" claude $((NOW - 7200)) /a "$TRANSCRIPT" \
+    "$PANE_C" needs-input "" claude $((NOW - 30)) /c "" >>"$LIST_FILE"
+  run mi5_picker --list
+  [ "${#lines[@]}" -eq 3 ]
+  [[ ${lines[2]} == *"AI title"*"supabase/postgres#2763"* ]]
 }
 
 # Writes a fixture transcript from the given JSONL lines; sets $TRANSCRIPT.
+# Points the fake state list for $PANE_B at it.
 write_transcript() {
   TRANSCRIPT=$BATS_TEST_TMPDIR/transcript.jsonl
   printf '%s\n' "$@" >"$TRANSCRIPT"
-  write_state "$TRANSCRIPT"
+  set_transcript "$TRANSCRIPT"
+}
+
+# Sets the transcript field of $PANE_B in the fake state list.
+set_transcript() {
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_B" "done" "" claude $((NOW - 300)) /srv/x "$1" >"$LIST_FILE"
+}
+
+# Prints the summary column (last column) of the only row.
+row_summary() {
+  local row
+  row=$(mi5_picker --list)
+  # Skip pane id and tab, then age (4), 2 spaces, state (11), agent (8),
+  # label (18), cwd (30) and 4 single spaces: 77 characters.
+  row=${row#*$'\t'}
+  printf '%s' "${row:77}"
 }
 
 AI='{"type":"ai-title","aiTitle":"AI title","sessionId":"s"}'
@@ -88,98 +113,84 @@ BOLD=$'\e[1m'
 CYAN=$'\e[36m'
 RESET=$'\e[0m'
 
-@test "--preview prefers custom title over ai title" {
+@test "summary prefers custom title over ai title" {
   write_transcript "$AI" "$CUSTOM" "$NOISE"
-  run mi5_picker --preview "$PANE_B"
-  [ "$status" -eq 0 ]
-  [ "$output" == "${BOLD}Custom title${RESET}" ]
+  [ "$(row_summary)" == "${BOLD}Custom title${RESET}" ]
 }
 
-@test "--preview shows ai title alone" {
+@test "summary shows ai title alone" {
   write_transcript "$NOISE" "$AI"
-  run mi5_picker --preview "$PANE_B"
-  [ "$output" == "${BOLD}AI title${RESET}" ]
+  [ "$(row_summary)" == "${BOLD}AI title${RESET}" ]
 }
 
-@test "--preview shows PR alone" {
+@test "summary shows PR alone" {
   write_transcript "$NOISE" "$PR"
-  run mi5_picker --preview "$PANE_B"
-  [ "$output" == "${CYAN}supabase/postgres#2763${RESET}" ]
+  [ "$(row_summary)" == "${CYAN}supabase/postgres#2763${RESET}" ]
 }
 
-@test "--preview shows title then PR" {
+@test "summary shows title and PR on one line, two spaces apart" {
   write_transcript "$AI" "$PR"
-  run mi5_picker --preview "$PANE_B"
-  [ "${lines[0]}" == "${BOLD}AI title${RESET}" ]
-  [ "${lines[1]}" == "${CYAN}supabase/postgres#2763${RESET}" ]
-  [ "${#lines[@]}" -eq 2 ]
+  [ "$(row_summary)" == "${BOLD}AI title${RESET}  ${CYAN}supabase/postgres#2763${RESET}" ]
 }
 
-@test "--preview uses the last entry of each type" {
+@test "summary uses the last entry of each type" {
   write_transcript \
     '{"type":"ai-title","aiTitle":"Old"}' \
     '{"type":"pr-link","prNumber":1,"prRepository":"a/old"}' \
     '{"type":"ai-title","aiTitle":"New"}' \
     '{"type":"pr-link","prNumber":2,"prRepository":"a/new"}'
-  run mi5_picker --preview "$PANE_B"
-  [ "${lines[0]}" == "${BOLD}New${RESET}" ]
-  [ "${lines[1]}" == "${CYAN}a/new#2${RESET}" ]
+  [ "$(row_summary)" == "${BOLD}New${RESET}  ${CYAN}a/new#2${RESET}" ]
 }
 
-@test "--preview cuts the title to 320 visible characters" {
+@test "summary cuts the title to 320 visible characters" {
   long=$(printf 'x%.0s' {1..400})
   write_transcript "{\"type\":\"ai-title\",\"aiTitle\":\"$long\"}"
-  run mi5_picker --preview "$PANE_B"
-  plain=$(printf '%s' "$output" | sed $'s/\e\\[[0-9]*m//g')
+  plain=$(row_summary | sed $'s/\e\\[[0-9]*m//g')
   [ "${#plain}" -eq 320 ]
 }
 
-@test "--preview counts characters, not bytes, for multibyte titles" {
+@test "summary counts characters, not bytes, for multibyte titles" {
   long=$(printf 'é%.0s' {1..400})
   write_transcript "{\"type\":\"ai-title\",\"aiTitle\":\"$long\"}"
-  run mi5_picker --preview "$PANE_B"
   expected=$(printf 'é%.0s' {1..320})
-  [ "$output" == "${BOLD}${expected}${RESET}" ]
+  [ "$(row_summary)" == "${BOLD}${expected}${RESET}" ]
 }
 
-@test "--preview cuts the title, not the PR line, when both are shown" {
+@test "summary cuts the title, not the PR, when both are shown" {
   long=$(printf 'x%.0s' {1..400})
   write_transcript "{\"type\":\"ai-title\",\"aiTitle\":\"$long\"}" "$PR"
-  run mi5_picker --preview "$PANE_B"
-  [ "${lines[1]}" == "${CYAN}supabase/postgres#2763${RESET}" ]
-  plain=$(printf '%s' "$output" | sed $'s/\e\\[[0-9]*m//g')
-  # 320 characters including the newline between the lines.
+  out=$(row_summary)
+  [[ $out == *"  ${CYAN}supabase/postgres#2763${RESET}" ]]
+  plain=$(printf '%s' "$out" | sed $'s/\e\\[[0-9]*m//g')
+  # 320 characters including the two-space separator.
   [ "${#plain}" -eq 320 ]
 }
 
-@test "--preview prints No summary when the transcript key is empty" {
-  write_state ""
-  run mi5_picker --preview "$PANE_B"
-  [ "$output" == "No summary" ]
+@test "summary is No summary when the transcript field is empty" {
+  set_transcript ""
+  [ "$(row_summary)" == "No summary" ]
 }
 
-@test "--preview prints No summary when there is no state file" {
-  run mi5_picker --preview "$PANE_B"
-  [ "$output" == "No summary" ]
+@test "summary is No summary when the transcript file is missing" {
+  set_transcript "$BATS_TEST_TMPDIR/missing.jsonl"
+  [ "$(row_summary)" == "No summary" ]
 }
 
-@test "--preview prints No summary when the transcript file is missing" {
-  write_state "$BATS_TEST_TMPDIR/missing.jsonl"
-  run mi5_picker --preview "$PANE_B"
-  [ "$output" == "No summary" ]
+@test "summary is No summary when the transcript file is unreadable" {
+  write_transcript "$AI"
+  chmod 000 "$TRANSCRIPT"
+  [ "$(row_summary)" == "No summary" ]
 }
 
-@test "--preview prints No summary when no entry matches" {
+@test "summary is No summary when no entry matches" {
   write_transcript "$NOISE" '{"type":"agent-name","agentName":"x"}'
-  run mi5_picker --preview "$PANE_B"
-  [ "$output" == "No summary" ]
+  [ "$(row_summary)" == "No summary" ]
 }
 
-@test "--preview strips control characters from titles" {
+@test "summary strips control characters from titles" {
   write_transcript '{"type":"ai-title","aiTitle":"a\u001b[31mb\u0007c"}' \
     "$(printf '{"type":"custom-title","customTitle":"x\033[31my\007z"}')"
-  run mi5_picker --preview "$PANE_B"
-  [ "$output" == "${BOLD}x[31myz${RESET}" ]
+  [ "$(row_summary)" == "${BOLD}x[31myz${RESET}" ]
 }
 
 @test "--kill with n keeps the pane" {

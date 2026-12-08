@@ -130,7 +130,7 @@ Claude Code transcript entries (local check 2026-12-08, 30 most recent transcrip
 - Content `key=value`: `state`, `result`, `error` (error code or empty), `agent`, `updated` (epoch seconds; shown to the user as ISO 8601 UTC), `session`, `window`, `cwd`, `transcript` (agent transcript path from hook stdin `transcript_path`; empty if not given).
 - Atomic write: temp file then `mv`.
 - Internal interface (between libs):
-  - `mi5_state_list`: TSV `pane_id state result agent updated cwd`, current server only.
+  - `mi5_state_list`: TSV `pane_id state result agent updated cwd transcript`, current server only.
   - `mi5_gc`: delete stale files.
   - `mi5_option <name> <default>`: read `@mi5_<name>`.
   - `mi5_notify <title> <body>`: always returns 0, never blocks.
@@ -240,10 +240,10 @@ Status (2026-12-08):
 - Slice 3: DONE (2026-12-08). `lib/notify.sh` uses `osascript`. User confirmed a real notification from `mi5_notify` arrived (13:18 UTC). Not yet confirmed from a live agent hook.
 - Slice 4: interactive fzf UI, Enter jump, `display-popup` not run manually.
 - Slice 5: code DONE (2026-12-08): `mi5.tmux`, `README.md`, `LICENSE`. Binding verified on isolated tmux server. Exit check (fresh TPM install by user from README) NOT done. README uses placeholder `<owner>/tmux-mi5`.
-- Slice 6: code DONE (2026-12-08). `bats test/`: 40/40 pass; shellcheck clean. `--preview` run on a real transcript printed bold title + cyan `supabase/postgres#2763`. Manual exit check (live fzf popup, ANSI colour render, `/rename`) NOT done. Parser: bash regex, no jq; only `\"` and `\\` unescaped, other JSON escapes show as literal text. The 320 limit counted the newline between lines. SUPERSEDED 2026-12-08: preview removed, summary now a row column (see 3.6); code not yet updated.
-- OUTSTANDING FIX: spurious `needs-input` notification. `PermissionRequest` fires even when Claude auto mode approves the call, so `needs-input` notifies at once, then `PostToolUse` sets `working` and `Stop` sets `done` (two notifications back to back). Planned fix: debounce. On a change into `needs-input`, `mi5_hook_update` starts a detached background job that sleeps `@mi5_input_delay` seconds (default about 3), reloads the state file, and notifies only if the state is still `needs-input` and unchanged. `done` still notifies at once. Cost: real prompts notify late by the delay. Alternative (rejected unless verified): skip when payload `permission_mode` is `auto`; misses classifier-blocked prompts and the field is unverified. Needs: option in README and `lib/options.sh`, bats test (state flips to `working` within the delay, no notification).
+- Slice 6: code DONE (2026-12-08). Row summary per 3.6. `bats test/`: 42/42 pass. shellcheck: clean. Manual exit check (live fzf popup, ANSI colour render in rows, `/rename`) NOT done. Parser: bash regex, no jq; only `\"` and `\\` unescaped, other JSON escapes show as literal text.
 - Slice 7: code DONE (2026-12-08). `bats test/` 40/40; shellcheck clean. Manual exit check (live popup, state change, loop gone after close) NOT done.
 - Known limit: gc matches `pane_current_command` to agent name. Works for native `claude` on macOS (shows `claude`). npm installs may show `node` and get removed.
+- OUTSTANDING FIX: spurious `needs-input` notification. `PermissionRequest` fires even when Claude auto mode approves the call, so `needs-input` notifies at once, then `PostToolUse` sets `working` and `Stop` sets `done` (two notifications back to back). Planned fix: debounce. On a change into `needs-input`, `mi5_hook_update` starts a detached background job that sleeps `@mi5_input_delay` seconds (default about 3), reloads the state file, and notifies only if the state is still `needs-input` and unchanged. `done` still notifies at once. Cost: real prompts notify late by the delay. Alternative (rejected unless verified): skip when payload `permission_mode` is `auto`; misses classifier-blocked prompts and the field is unverified. Needs: option in README and `lib/options.sh`, bats test (state flips to `working` within the delay, no notification).
 
 ## 5. Out of scope for v1 (revisit in a future version)
 
