@@ -193,6 +193,9 @@ mi5_picker_jump() {
   tmux select-pane -t "$pane_id"
 }
 
+# Mask a seconds-age right after the first tab of each row: `%1<TAB>42s ` -> `%1<TAB>s `.
+mi5_picker_mask_age() { sed -E $'s/^([^\t]*\t)[0-9]+s /\\1s /'; }
+
 mi5_picker_interactive() {
   if ! command -v fzf >/dev/null; then
     echo 'tmux-mi5: fzf not found'
@@ -210,19 +213,19 @@ mi5_picker_interactive() {
 
   # Live refresh: poll the list once per second; reload fzf only when it changed
   # (a reload redraws the screen, which shifts the cursor and typed text shade).
-  # Seconds-age (`42s`, last column) is masked in the comparison so rows do not
+  # Seconds-age (`42s`, first column after the pane id) is masked in the comparison so rows do not
   # reload every second; it refreshes on the next real change or minute tick.
   # ponytail: 1 s poll runs gc + list each tick; have state writers POST on change if cost shows.
   # ponytail: random port, no retry on collision.
   local port=$((RANDOM % 20000 + 20000)) refresher feed
   feed=$(mktemp)
   (
-    last=$(sed -E 's/[0-9]+s$/s/' <<<"$rows")
+    last=$(mi5_picker_mask_age <<<"$rows")
     while sleep 1; do
       # GET probe: exits the loop once fzf is gone.
       curl -s "localhost:$port" >/dev/null || exit 0
       new=$(mi5_picker_list)
-      key=$(sed -E 's/[0-9]+s$/s/' <<<"$new")
+      key=$(mi5_picker_mask_age <<<"$new")
       [[ $key == "$last" ]] && continue
       last=$key
       printf '%s\n' "$new" >"$feed"

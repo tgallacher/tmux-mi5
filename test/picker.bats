@@ -237,3 +237,9 @@ RESET=$'\e[0m'
   run bash -c "tmux list-panes -a -F '#{pane_id}' | grep -qx '$PANE_B'"
   [ "$status" -ne 0 ]
 }
+
+@test "mask_age: masks seconds age after first tab only" {
+  run mi5_picker_mask_age < <(printf '%%1\t42s   working x title 10s\n%%2\t5m    done x x\n')
+  [ "${lines[0]}" = $'%1\ts   working x title 10s' ]
+  [ "${lines[1]}" = $'%2\t5m    done x x' ]
+}
