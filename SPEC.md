@@ -192,6 +192,15 @@ Decided:
     ```
 - Enter: jump (`switch-client`, `select-window`, `select-pane`).
 - Kill pane: `ctrl-x`, active only inside the picker. Asks `Kill <session:window.pane>? [y/N]` first (fzf `execute` runs `mi5 picker --kill`, which reads one key). Only `y` kills; then list reloads.
+- Live refresh (planned, slice 7): rows and preview update while the picker is open.
+  - Mechanism: fzf `--listen=<port>` (HTTP API, fzf 0.36+). A background loop in `mi5_picker_interactive` runs `curl -XPOST localhost:<port> -d 'reload("$MI5_BIN" picker --list)+refresh-preview'` every 1 s.
+  - `--track` (fzf 0.34+) keeps the cursor on the same pane when rows re-sort.
+  - `+refresh-preview` is required: `reload` does not redraw the preview.
+  - Port: random in 20000-39999. No retry on collision in v1.
+  - Loop exits when `curl` fails (fzf gone). A `RETURN` trap also kills it.
+  - Existing `ctrl-x` bind unchanged. Do not reload while the `[y/N]` prompt is open (it runs in `execute`, which blocks fzf, so no extra code needed; verify).
+  - Ceiling: 1 s poll runs `mi5 picker --list` (includes `gc`) every second. Upgrade path: state-file writers post to the port on change. Do only if cost shows.
+  - Empty list at open still shows `No agents running` and exits. Agents that appear later do not open the picker.
 - Empty list: popup shows `No agents running` and closes on any key.
 - Sort: `needs-input`, then `done`, then `working`.
 - Not included: clear-state action, quick reply, scope toggle.
@@ -220,6 +229,7 @@ Approach: build in slices, riskiest first. Each slice ends with one check. Updat
 | 4 | Picker | `lib/picker.sh`: fzf list, sort, metadata preview, jump, `ctrl-x` kill with `[y/N]`, empty state | Manual run with two agents in different sessions |
 | 5 | TPM entry and docs | `mi5.tmux`, `lib/options.sh`, `@mi5_*` options, README, `hooks/` snippets, LICENSE | Fresh TPM install works from README alone |
 | 6 | Picker summary preview | Hook stores `transcript`. `mi5 picker --preview` shows summary per 3.6 | bats: title priority (custom over ai), title only, PR only, both, 320-char cut, each fallback. Manual: preview shows title in a live Claude session; `/rename` changes it |
+| 7 | Picker live refresh | `--listen` + 1 s `reload+refresh-preview` loop + `--track`, per 3.6 | Manual: open picker, change an agent state (e.g. answer a permission prompt); row state updates with no keypress and cursor stays on the same pane. Loop process gone after picker closes |
 
 Status (2026-12-08):
 - Slices 1-4 code written. `bats test/`: 28/28 pass (bats 1.14.0, macOS). shellcheck clean on `bin/mi5`, `lib/*.sh`.
@@ -227,6 +237,7 @@ Status (2026-12-08):
 - Slice 3: DONE (2026-12-08). `lib/notify.sh` uses `osascript`. User confirmed a real notification from `mi5_notify` arrived (13:18 UTC). Not yet confirmed from a live agent hook.
 - Slice 4: interactive fzf UI, Enter jump, `display-popup` not run manually.
 - Slice 5: code DONE (2026-12-08): `mi5.tmux`, `README.md`, `LICENSE`. Binding verified on isolated tmux server. Exit check (fresh TPM install by user from README) NOT done. README uses placeholder `<owner>/tmux-mi5`.
+- Slice 6: code DONE (2026-12-08). `bats test/`: 40/40 pass; shellcheck clean. `--preview` run on a real transcript printed bold title + cyan `supabase/postgres#2763`. Manual exit check (live fzf popup, ANSI colour render, `/rename`) NOT done. Parser: bash regex, no jq; only `\"` and `\\` unescaped, other JSON escapes show as literal text. The 320 limit counts the newline between lines.
 - Known limit: gc matches `pane_current_command` to agent name. Works for native `claude` on macOS (shows `claude`). npm installs may show `node` and get removed.
 
 ## 5. Out of scope for v1 (revisit in a future version)
