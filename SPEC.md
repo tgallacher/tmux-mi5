@@ -134,7 +134,7 @@ Claude Code transcript entries (local check 2026-12-08, 30 most recent transcrip
   - `mi5_gc`: delete stale files.
   - `mi5_option <name> <default>`: read `@mi5_<name>`.
   - `mi5_notify <title> <body>`: always returns 0, never blocks.
-  - `mi5_picker [--list|--preview <pane>|--kill <pane>]`.
+  - `mi5_picker [--list|--kill <pane>]`.
   - `bin/mi5` exports `MI5_ROOT`, `MI5_BIN` and sources `lib/*.sh`.
 - Reading all state: glob the directory. No tmux calls needed except for liveness check.
 
@@ -175,27 +175,29 @@ Runs on every hook call and picker open (`mi5 gc`):
 Decided:
 - `prefix + g` opens `tmux display-popup` running fzf. Always opens, even with zero or one agent.
 - Scope: all agent panes, all sessions. No scope toggle.
-- Row: state, agent, session:window.pane, cwd, age.
-- Preview: session summary (changed 2026-12-08; old metadata preview duplicated the row). No `capture-pane`.
-  - Source: transcript file from state key `transcript`. Read when the preview opens, so it is always current.
+- Row (one line, changed 2026-12-08): age, state, agent, session:window.pane, cwd, summary. No preview window; the summary moved into the row as the last column. No `capture-pane`.
+  - Age: first column, width 4, left-aligned (`%-4s`). Two spaces separate age from state.
+  - State, agent, session:window.pane, cwd: as before (padded columns).
+  - Summary: last column, so a long summary never pushes other columns out.
+  - One line: a row never contains a newline. Title and PR sit on the same line, separated by two spaces. fzf does not wrap rows (default); the terminal width clips the rest.
+  - Summary source: transcript file from state key `transcript`. Read when the list is built (`--list`), so it is current on every open and reload.
   - Use the last entry of each type (see 3.2).
-  - Line 1, title: `custom-title` `customTitle`, else `ai-title` `aiTitle`. Bold (`\e[1m`).
-  - Line 2, PR: `pr-link` as `<prRepository>#<prNumber>` (e.g. `supabase/postgres#2763`). Cyan (`\e[36m`). Shown only if set. A `pr-link` does not mean the session made the PR (review sessions write one too), so the title stays.
-  - Either line can show without the other.
-  - fzf renders ANSI colour in the preview window. No extra flag needed.
-  - Limit: 320 visible characters for the whole preview (escape codes not counted). Cut the title to fit; the PR line is not cut.
+  - Title: `custom-title` `customTitle`, else `ai-title` `aiTitle`. Bold (`\e[1m`).
+  - PR: `pr-link` as `<prRepository>#<prNumber>` (e.g. `supabase/postgres#2763`). Cyan (`\e[36m`). Shown only if set. A `pr-link` does not mean the session made the PR (review sessions write one too), so the title stays.
+  - Either part can show without the other.
+  - fzf needs `--ansi` to render the colour in rows.
+  - Limit: 320 visible characters for the whole summary (escape codes not counted; the two-space separator counts). Cut the title to fit; the PR is not cut.
   - Fallback: `No summary` when transcript key empty, file missing or unreadable, or no title and no PR. Covers non-Claude agents.
-  - Example:
+  - Example (summary column shown; `(bold)` and `(cyan)` mark colour):
     ```
-    PostgreSQL logrotate 90-day retention     (bold)
-    supabase/postgres#2763                    (cyan)
+    5m    needs-input  claude   main:2.1   ~/Code/postgres   PostgreSQL logrotate 90-day retention  supabase/postgres#2763
+                                                              (bold)                                 (cyan)
     ```
 - Enter: jump (`switch-client`, `select-window`, `select-pane`).
 - Kill pane: `ctrl-x`, active only inside the picker. Asks `Kill <session:window.pane>? [y/N]` first (fzf `execute` runs `mi5 picker --kill`, which reads one key). Only `y` kills; then list reloads.
-- Live refresh (planned, slice 7): rows and preview update while the picker is open.
-  - Mechanism: fzf `--listen=<port>` (HTTP API, fzf 0.36+). A background loop in `mi5_picker_interactive` runs `curl -XPOST localhost:<port> -d 'reload("$MI5_BIN" picker --list)+refresh-preview'` every 1 s.
+- Live refresh (planned, slice 7): rows update while the picker is open.
+  - Mechanism: fzf `--listen=<port>` (HTTP API, fzf 0.36+). A background loop in `mi5_picker_interactive` runs `curl -XPOST localhost:<port> -d 'reload("$MI5_BIN" picker --list)'` every 1 s.
   - `--track` (fzf 0.34+) keeps the cursor on the same pane when rows re-sort.
-  - `+refresh-preview` is required: `reload` does not redraw the preview.
   - Port: random in 20000-39999. No retry on collision in v1.
   - Loop exits when `curl` fails (fzf gone). A `RETURN` trap also kills it.
   - Existing `ctrl-x` bind unchanged. Do not reload while the `[y/N]` prompt is open (it runs in `execute`, which blocks fzf, so no extra code needed; verify).
@@ -226,10 +228,10 @@ Approach: build in slices, riskiest first. Each slice ends with one check. Updat
 | 1 | Hook to state file | `bin/mi5 hook`, `lib/state.sh`, Bash 4+ check. Wire real Claude Code hooks; log raw payloads | State file shows correct `working`, `needs-input`, `done` transitions in a real session. Section 3.2 corrected against logged payloads |
 | 2 | Cleanup | `mi5 gc`: pane gone, agent process gone, server pid changed | bats test for each case. Manual: kill a live agent, state file removed on next hook or picker open |
 | 3 | Notifications | `lib/notify.sh`: macOS backend. Fire on `needs-input` and `done` | User sees a real notification on macOS |
-| 4 | Picker | `lib/picker.sh`: fzf list, sort, metadata preview, jump, `ctrl-x` kill with `[y/N]`, empty state | Manual run with two agents in different sessions |
+| 4 | Picker | `lib/picker.sh`: fzf list, sort, jump, `ctrl-x` kill with `[y/N]`, empty state | Manual run with two agents in different sessions |
 | 5 | TPM entry and docs | `mi5.tmux`, `lib/options.sh`, `@mi5_*` options, README, `hooks/` snippets, LICENSE | Fresh TPM install works from README alone |
-| 6 | Picker summary preview | Hook stores `transcript`. `mi5 picker --preview` shows summary per 3.6 | bats: title priority (custom over ai), title only, PR only, both, 320-char cut, each fallback. Manual: preview shows title in a live Claude session; `/rename` changes it |
-| 7 | Picker live refresh | `--listen` + 1 s `reload+refresh-preview` loop + `--track`, per 3.6 | Manual: open picker, change an agent state (e.g. answer a permission prompt); row state updates with no keypress and cursor stays on the same pane. Loop process gone after picker closes |
+| 6 | Picker row summary | Hook stores `transcript`. `mi5 picker --list` puts the summary in the last column per 3.6 | bats: title priority (custom over ai), title only, PR only, both, 320-char cut, each fallback. Manual: row shows title in a live Claude session; `/rename` changes it |
+| 7 | Picker live refresh | `--listen` + 1 s `reload` loop + `--track`, per 3.6 | Manual: open picker, change an agent state (e.g. answer a permission prompt); row state updates with no keypress and cursor stays on the same pane. Loop process gone after picker closes |
 
 Status (2026-12-08):
 - Slices 1-4 code written. `bats test/`: 28/28 pass (bats 1.14.0, macOS). shellcheck clean on `bin/mi5`, `lib/*.sh`.
@@ -237,7 +239,7 @@ Status (2026-12-08):
 - Slice 3: DONE (2026-12-08). `lib/notify.sh` uses `osascript`. User confirmed a real notification from `mi5_notify` arrived (13:18 UTC). Not yet confirmed from a live agent hook.
 - Slice 4: interactive fzf UI, Enter jump, `display-popup` not run manually.
 - Slice 5: code DONE (2026-12-08): `mi5.tmux`, `README.md`, `LICENSE`. Binding verified on isolated tmux server. Exit check (fresh TPM install by user from README) NOT done. README uses placeholder `<owner>/tmux-mi5`.
-- Slice 6: code DONE (2026-12-08). `bats test/`: 40/40 pass; shellcheck clean. `--preview` run on a real transcript printed bold title + cyan `supabase/postgres#2763`. Manual exit check (live fzf popup, ANSI colour render, `/rename`) NOT done. Parser: bash regex, no jq; only `\"` and `\\` unescaped, other JSON escapes show as literal text. The 320 limit counts the newline between lines.
+- Slice 6: code DONE (2026-12-08). `bats test/`: 40/40 pass; shellcheck clean. `--preview` run on a real transcript printed bold title + cyan `supabase/postgres#2763`. Manual exit check (live fzf popup, ANSI colour render, `/rename`) NOT done. Parser: bash regex, no jq; only `\"` and `\\` unescaped, other JSON escapes show as literal text. The 320 limit counted the newline between lines. SUPERSEDED 2026-12-08: preview removed, summary now a row column (see 3.6); code not yet updated.
 - Known limit: gc matches `pane_current_command` to agent name. Works for native `claude` on macOS (shows `claude`). npm installs may show `node` and get removed.
 
 ## 5. Out of scope for v1 (revisit in a future version)
