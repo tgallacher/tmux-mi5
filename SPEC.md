@@ -1,4 +1,4 @@
-# tmux-mi6 Spec
+# tmux-mi5 Spec
 
 > Living document. Status: DRAFT. Last updated: 2026-12-07.
 
@@ -6,12 +6,12 @@
 ## 1. Repo structure
 
 ```
-tmux-mi6/
-├── mi6.tmux              # TPM entry point. Binds keys, reads @mi6_* options
+tmux-mi5/
+├── mi5.tmux              # TPM entry point. Binds keys, reads @mi5_* options
 ├── bin/
-│   └── mi6               # CLI dispatcher (bash). Subcommands: hook, picker, gc
+│   └── mi5               # CLI dispatcher (bash). Subcommands: hook, picker, gc
 ├── lib/
-│   ├── options.sh        # Read @mi6_* options with defaults
+│   ├── options.sh        # Read @mi5_* options with defaults
 │   ├── state.sh          # Read/write/clean per-pane state files
 │   ├── notify.sh         # OS detection + notification dispatch
 │   └── picker.sh         # fzf picker
@@ -24,8 +24,8 @@ tmux-mi6/
 └── README.md
 ```
 
-- `mi6.tmux` stays thin: set bindings, call `bin/mi6`.
-- One executable (`bin/mi6`), sourced libs. Hooks call `mi6 hook ...`.
+- `mi5.tmux` stays thin: set bindings, call `bin/mi5`.
+- One executable (`bin/mi5`), sourced libs. Hooks call `mi5 hook ...`.
 
 ## 2. Summary
 
@@ -44,7 +44,7 @@ A Tmux plugin to simplify and manage agents working on awesome stuff.
 |------|----------|
 | Form | TPM plugin |
 | Language | Bash 4+ (`#!/usr/bin/env bash`). macOS users need Homebrew bash |
-| Bash check | `mi6.tmux` and `bin/mi6` check `BASH_VERSINFO[0] >= 4` at start. If lower: `tmux display-message` and stderr print `tmux-mi6 needs Bash 4+ (found X). On macOS: brew install bash`; exit 1 |
+| Bash check | `mi5.tmux` and `bin/mi5` check `BASH_VERSINFO[0] >= 4` at start. If lower: `tmux display-message` and stderr print `tmux-mi5 needs Bash 4+ (found X). On macOS: brew install bash`; exit 1 |
 | tmux | 3.2+ (`display-popup`) |
 | License | MIT |
 | Platforms | macOS, Linux, WSL |
@@ -52,13 +52,13 @@ A Tmux plugin to simplify and manage agents working on awesome stuff.
 | Detection | Hooks, agent-pushed |
 | Agents per pane | 1. State file is keyed by pane id; a later hook from another agent overwrites it |
 | States | `working`, `needs-input`, `done` (see 3.1) |
-| State store | Files in `${XDG_STATE_HOME:-~/.local/state}/tmux-mi6/` |
+| State store | Files in `${XDG_STATE_HOME:-~/.local/state}/tmux-mi5/` |
 | UI surfaces | fzf popup picker, desktop notifications |
 | Notifications | Auto-detect backend per OS. Always notify, even if pane focused |
 | Picker | Requires fzf. Default key `prefix + g`. Design under discussion |
 | Hook setup | README snippets only |
 | Tests | bats. CI deferred |
-| Naming | "mi6" is only a name. No theming |
+| Naming | "mi5" is only a name. No theming |
 | Nested tmux | Not supported |
 | Not in v1 | Status bar segment (deferred), border indicators, Gemini CLI, `install-hooks`, CI |
 
@@ -81,7 +81,7 @@ A Tmux plugin to simplify and manage agents working on awesome stuff.
 
 ### 3.2 Hook ingestion
 
-- CLI: `mi6 hook <agent> <event>`; reads agent payload from stdin where provided.
+- CLI: `mi5 hook <agent> <event>`; reads agent payload from stdin where provided.
 - Pane from `$TMUX_PANE`. No-op outside tmux.
 - Always exit 0. A hook must never break the agent.
 - Event mapping (to confirm by research):
@@ -130,7 +130,7 @@ Codex research (docs read 2026-12-07, summarised by a small model; re-verify fie
 
 ### 3.5 Cleanup (stale state)
 
-Runs on every hook call and picker open (`mi6 gc`):
+Runs on every hook call and picker open (`mi5 gc`):
 - Delete file if pane id not in `tmux list-panes -a -F '#{pane_id}'`.
 - Delete file if server pid differs from current.
 - Delete file if pane's `#{pane_current_command}` no longer matches the agent (agent exited with no final hook, crash, Ctrl-C).
@@ -153,15 +153,29 @@ Decided:
 
 | Option | Default | Purpose |
 |--------|---------|---------|
-| `@mi6_key_picker` | `g` | Picker key (after prefix) |
-| `@mi6_notify` | `on` | Master notification switch |
-| `@mi6_notify_states` | `needs-input,done` | States that notify |
+| `@mi5_key_picker` | `g` | Picker key (after prefix) |
+| `@mi5_notify` | `on` | Master notification switch |
+| `@mi5_notify_states` | `needs-input,done` | States that notify |
 
 ### 3.8 Hook installation
 
 - v1: README snippets from `hooks/`. User pastes into agent config.
 
-## 4. Out of scope for v1 (revisit in a future version)
+## 4. Build plan
+
+Approach: build in slices, riskiest first. Each slice ends with one check. Update this spec at the end of each slice with facts found (especially hook payloads).
+
+| # | Slice | Scope | Exit check |
+|---|-------|-------|------------|
+| 1 | Hook to state file | `bin/mi5 hook`, `lib/state.sh`, Bash 4+ check. Wire real Claude Code and Codex hooks; log raw payloads | State file shows correct `working`, `needs-input`, `done` transitions in a real session. Section 3.2 corrected against logged payloads |
+| 2 | Cleanup | `mi5 gc`: pane gone, agent process gone, server pid changed | bats test for each case. Manual: kill a live agent, state file removed on next hook or picker open |
+| 3 | Notifications | `lib/notify.sh`: macOS, Linux, WSL backend detection. Fire on `needs-input` and `done` | Manual test on each OS available |
+| 4 | Picker | `lib/picker.sh`: fzf list, sort, metadata preview, jump, `ctrl-x` kill with `[y/N]`, empty state | Manual run with two agents in different sessions |
+| 5 | TPM entry and docs | `mi5.tmux`, `lib/options.sh`, `@mi5_*` options, README, `hooks/` snippets, LICENSE | Fresh TPM install works from README alone |
+
+Status: not started.
+
+## 5. Out of scope for v1 (revisit in a future version)
 
 1. Claude stuck states: interrupt leaves state at `working`; denied permission leaves `needs-input`. v1 accepts this. Options later: idle timeout, pane check.
 2. Codex error signal: none documented. v1 has no `result=error` for Codex. Option later: derive from `PostModelRequest.error`.
@@ -169,6 +183,6 @@ Decided:
 4. Status bar segment.
 5. Gemini CLI, border indicators, `install-hooks`, CI, nested tmux, multiple agents per pane.
 
-## 5. Open questions
+## 6. Open questions
 
 None blocking v1.
