@@ -13,7 +13,7 @@ tmux-mi5/
 ├── lib/
 │   ├── options.sh        # Read @mi5_* options with defaults
 │   ├── state.sh          # Read/write/clean per-pane state files
-│   ├── notify.sh         # OS detection + notification dispatch
+│   ├── notify.sh         # OSC 777 notification to client ttys
 │   └── picker.sh         # fzf picker
 ├── hooks/                # Copy-paste agent config snippets
 │   ├── claude.json
@@ -36,7 +36,7 @@ A Tmux plugin to simplify and manage agents working on awesome stuff.
 - Agents push state through their hooks. No pane scraping.
 - Notifies the user only when an agent needs input or has finished (including failure). No notifications while working.
 - fzf popup lists agent panes and jumps to one.
-- Platforms: macOS, Linux, WSL. tmux 3.2+. License: MIT.
+- Platform (v1): macOS only. Linux and WSL deferred until the macOS approach is solid. tmux 3.2+. License: MIT.
 
 ### Decisions
 
@@ -47,14 +47,14 @@ A Tmux plugin to simplify and manage agents working on awesome stuff.
 | Bash check | `mi5.tmux` and `bin/mi5` check `BASH_VERSINFO[0] >= 4` at start. If lower: `tmux display-message` and stderr print `tmux-mi5 needs Bash 4+ (found X). On macOS: brew install bash`; exit 1 |
 | tmux | 3.2+ (`display-popup`) |
 | License | MIT |
-| Platforms | macOS, Linux, WSL |
+| Platforms | macOS only (v1). Linux, WSL deferred |
 | Agents (v1) | Claude Code, Codex. Gemini CLI deferred |
 | Detection | Hooks, agent-pushed |
 | Agents per pane | 1. State file is keyed by pane id; a later hook from another agent overwrites it |
 | States | `working`, `needs-input`, `done` (see 3.1) |
 | State store | Files in `${XDG_STATE_HOME:-~/.local/state}/tmux-mi5/` |
 | UI surfaces | fzf popup picker, desktop notifications |
-| Notifications | Auto-detect backend per OS. Always notify, even if pane focused |
+| Notifications | macOS only. OSC 777 escape written to attached client ttys (see 3.4). Always notify, even if pane focused |
 | Picker | Requires fzf. Default key `prefix + g`. Design under discussion |
 | Hook setup | README snippets only |
 | Tests | bats. CI deferred |
@@ -114,19 +114,40 @@ Codex research (docs read 2026-12-07, summarised by a small model; re-verify fie
 
 ### 3.3 State store
 
-- One file per pane: `<state_dir>/<server_pid>-<pane_id>`. Pane ids reset on server restart; server pid disambiguates.
-- Content `key=value`: `state`, `result`, `agent`, `updated` (ISO 8601 UTC), `session`, `window`, `cwd`.
+- One file per pane: `<state_dir>/<server_pid>-<pane_number>` (pane id without `%`, e.g. `%17` on server pid 4242 is `4242-17`). Pane ids reset on server restart; server pid disambiguates.
+- Content `key=value`: `state`, `result`, `error` (error code or empty), `agent`, `updated` (epoch seconds; shown to the user as ISO 8601 UTC), `session`, `window`, `cwd`.
 - Atomic write: temp file then `mv`.
+- Internal interface (between libs):
+  - `mi5_state_list`: TSV `pane_id state result agent updated cwd`, current server only.
+  - `mi5_gc`: delete stale files.
+  - `mi5_option <name> <default>`: read `@mi5_<name>`.
+  - `mi5_notify <title> <body>`: always returns 0, never blocks.
+  - `mi5_picker [--list|--preview <pane>|--kill <pane>]`.
+  - `bin/mi5` exports `MI5_ROOT`, `MI5_BIN` and sources `lib/*.sh`.
 - Reading all state: glob the directory. No tmux calls needed except for liveness check.
 
 ### 3.4 Desktop notifications
 
 - Fire on transition into `needs-input` and `done`.
-- Backend auto-detect:
-  - macOS: `terminal-notifier` if present, else `osascript`.
-  - Linux: `notify-send`.
-  - WSL: `wsl-notify-send.exe` if present, else `powershell.exe` toast.
 - Title: agent + session:window. Body: state (and result if error).
+- Platform: macOS only (v1).
+- Backend (decided 2026-12-08): OSC 777 terminal escape, written straight to each attached tmux client tty.
+  - Sequence: `ESC ] 777 ; notify ; <title> ; <body> BEL`.
+  - Targets: every tty from `tmux list-clients -F '#{client_tty}'`. No clients attached: nothing sent.
+  - No `allow-passthrough` needed (keeps tmux 3.2 minimum). No OS tool. Works over SSH.
+  - Sanitise: strip control characters (ESC, BEL, newlines) from title and body; replace `;` in the title.
+  - Requires a terminal with OSC 777 support. v1 target: Ghostty.
+  - Not used: `osascript`, `terminal-notifier` (unmaintained), OS-specific Linux/WSL tools.
+- Evidence (2026-12-08, macOS, Ghostty 1.4.0, tmux 3.7b):
+
+| Candidate | Result |
+|-----------|--------|
+| `osascript` | Delivered to Notification Center; banner hidden by macOS settings |
+| OSC 777 to client tty | Delivered to Notification Center; banner hidden by macOS settings |
+| OSC 9 to client tty | Delivered to Notification Center; banner hidden by macOS settings |
+| `terminal-notifier` | Rejected: unmaintained |
+
+- User setup note (README): if notifications land in Notification Center but no banner shows, set System Settings → Notifications → Ghostty → alert style to Banners or Alerts, and check Focus modes.
 
 ### 3.5 Cleanup (stale state)
 
@@ -169,11 +190,17 @@ Approach: build in slices, riskiest first. Each slice ends with one check. Updat
 |---|-------|-------|------------|
 | 1 | Hook to state file | `bin/mi5 hook`, `lib/state.sh`, Bash 4+ check. Wire real Claude Code and Codex hooks; log raw payloads | State file shows correct `working`, `needs-input`, `done` transitions in a real session. Section 3.2 corrected against logged payloads |
 | 2 | Cleanup | `mi5 gc`: pane gone, agent process gone, server pid changed | bats test for each case. Manual: kill a live agent, state file removed on next hook or picker open |
-| 3 | Notifications | `lib/notify.sh`: macOS, Linux, WSL backend detection. Fire on `needs-input` and `done` | Manual test on each OS available |
+| 3 | Notifications | `lib/notify.sh`: macOS backend. Fire on `needs-input` and `done` | User sees a real notification on macOS |
 | 4 | Picker | `lib/picker.sh`: fzf list, sort, metadata preview, jump, `ctrl-x` kill with `[y/N]`, empty state | Manual run with two agents in different sessions |
 | 5 | TPM entry and docs | `mi5.tmux`, `lib/options.sh`, `@mi5_*` options, README, `hooks/` snippets, LICENSE | Fresh TPM install works from README alone |
 
-Status: not started.
+Status (2026-12-08):
+- Slices 1-4 code written. `bats test/`: 34/34 pass (bats 1.14.0, macOS). shellcheck clean on `bin/mi5`, `lib/*.sh`.
+- Slice 1 exit check NOT done: no live run with real Claude Code hooks yet. Codex not installed; Codex path unverified.
+- Slice 3: REOPENED. Backend decided: OSC 777 to client ttys (3.4). `lib/notify.sh` to be rewritten; old osascript/Linux/WSL code removed.
+- Slice 4: interactive fzf UI, Enter jump, `display-popup` not run manually.
+- Slice 5: not started.
+- Known limit: gc matches `pane_current_command` to agent name. Works for native `claude` on macOS (shows `claude`). npm installs may show `node` and get removed.
 
 ## 5. Out of scope for v1 (revisit in a future version)
 
@@ -182,6 +209,7 @@ Status: not started.
 3. Codex `Interrupt` hook mapping. v1 does not use it.
 4. Status bar segment.
 5. Gemini CLI, border indicators, `install-hooks`, CI, nested tmux, multiple agents per pane.
+6. Linux and WSL support (notifications, gc process names). Add after the macOS approach is solid.
 
 ## 6. Open questions
 
