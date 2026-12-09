@@ -64,10 +64,23 @@ teardown() {
   [[ ${lines[2]} == *2h*working*claude*alpha:0.0*"~/proj"* ]]
 }
 
-@test "--list puts age first, then two spaces, then state" {
+@test "--list puts age first, then state, as separate tab fields" {
   run mi5_picker --list
-  [[ ${lines[0]} == "$PANE_C"$'\t'"30s   needs-input "* ]]
-  [[ ${lines[1]} == "$PANE_B"$'\t'"5m    done! "* ]]
+  [[ ${lines[0]} == "$PANE_C"$'\t'"30s  "$'\t'"needs-input"$'\t'* ]]
+  [[ ${lines[1]} == "$PANE_B"$'\t'"5m   "$'\t'"done!      "$'\t'* ]]
+}
+
+@test "search ignores state but matches other columns" {
+  command -v fzf >/dev/null || skip 'fzf not installed'
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_A" "done" "" claude $((NOW - 60)) /dot-files "" \
+    "$PANE_B" "done" "" claude $((NOW - 30)) /srv/x "" >"$LIST_FILE"
+  search() { mi5_picker --list | fzf --filter="$1" --exact "${MI5_PICKER_MATCH_FLAGS[@]}"; }
+  run search done
+  [ -z "$output" ]
+  run search dot
+  [ "${#lines[@]}" -eq 1 ]
+  [[ $output == "$PANE_A"$'\t'* ]]
 }
 
 @test "--list gives one line per agent, summaries included" {

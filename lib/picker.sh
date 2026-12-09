@@ -97,7 +97,9 @@ mi5_picker_list() {
       done
       # Pad by characters (printf pads by bytes). Summary is last, unpadded.
       for i in "${!ids[@]}"; do
-        printf '%s\t%-4s  %-11s ' "${ids[i]}" "${ages[i]}" "${markers[i]}"
+        # Tabs split age and state into their own fzf fields (state is not
+        # searched). --tabstop=1 renders each tab as one space.
+        printf '%s\t%-4s \t%-11s\t' "${ids[i]}" "${ages[i]}" "${markers[i]}"
         mi5_picker_pad "${agents[i]}" "$w_agent"
         printf ' '
         mi5_picker_pad "${labels[i]}" "$w_label"
@@ -196,6 +198,12 @@ mi5_picker_jump() {
 # Mask a seconds-age right after the first tab of each row: `%1<TAB>42s ` -> `%1<TAB>s `.
 mi5_picker_mask_age() { sed -E $'s/^([^\t]*\t)[0-9]+s /\\1s /'; }
 
+# fzf row/match flags, shared with the tests. Fields: 1 pane id (hidden),
+# 2 age, 3 state, 4 rest. Show 2.., match all shown fields except state.
+# --nth indexes the fields after --with-nth: 1 age, 2 state, 3.. rest.
+# shellcheck disable=SC2054 # the comma belongs to the fzf flag value
+MI5_PICKER_MATCH_FLAGS=(--delimiter=$'\t' --with-nth=2.. --nth=1,3.. --tabstop=1)
+
 mi5_picker_interactive() {
   if ! command -v fzf >/dev/null; then
     echo 'tmux-mi5: fzf not found'
@@ -239,7 +247,7 @@ mi5_picker_interactive() {
 
   selected=$(
     printf '%s\n' "$rows" |
-      fzf --delimiter=$'\t' --with-nth=2 --no-sort --ansi \
+      fzf "${MI5_PICKER_MATCH_FLAGS[@]}" --no-sort --ansi \
         --listen="$port" --track --id-nth=1 \
         --info=hidden \
         --header='enter: jump  ctrl-x: kill pane' \
