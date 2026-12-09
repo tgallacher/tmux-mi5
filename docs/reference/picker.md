@@ -2,7 +2,7 @@
 
 ## Behaviour
 
-- `prefix + g` opens `tmux display-popup` running fzf. It always opens, even with zero or one agent.
+- `prefix + G` opens `tmux display-popup` running fzf. It always opens, even with zero or one agent.
 - Scope: all agent panes, all sessions. No scope toggle.
 - Enter: jump (`switch-client`, `select-window`, `select-pane`).
 - Kill pane: `ctrl-x`, active only inside the picker. It asks `Kill <session:window.pane>? [y/N]` first (fzf `execute` runs `mi5 picker --kill`, which reads one key). Only `y` kills. Then the list reloads.

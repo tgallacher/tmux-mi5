@@ -17,7 +17,7 @@ Status: ready-for-human
 
 - [ ] Replace `<owner>/tmux-mi5` in `README.md` with the real repo path.
 - [ ] On a clean tmux config, add the plugin line from the README and install with TPM.
-- [ ] `prefix + g` opens the picker.
+- [ ] `prefix + G` opens the picker.
 - [ ] Hook snippets from the README work with no other steps.
 - [ ] Note any missing README step as a comment here.
 

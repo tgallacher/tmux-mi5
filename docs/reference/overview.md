@@ -44,7 +44,7 @@ Decisions with an ADR: hooks (0001), Bash 4+ (0002), state files (0003), `osascr
 | License | MIT |
 | Agents | Claude Code only |
 | Agents per pane | 1. A later hook from another agent overwrites the state file |
-| Picker | Requires fzf. Default key `prefix + g` |
+| Picker | Requires fzf. Default key `prefix + G` |
 | Notifications | Always notify, even if the pane is focused |
 | Hook setup | README snippets only (from `hooks/`) |
 | Tests | bats |

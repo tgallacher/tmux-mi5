@@ -13,7 +13,7 @@ Status: ready-for-human
 ## Acceptance criteria
 
 - [ ] Start two agents in different tmux sessions.
-- [ ] `prefix + g` opens the picker through `display-popup`. Both agents are listed.
+- [ ] `prefix + G` opens the picker through `display-popup`. Both agents are listed.
 - [ ] Enter jumps to the chosen pane (`switch-client`, `select-window`, `select-pane`).
 - [ ] `ctrl-x` asks `Kill <session:window.pane>? [y/N]`.
 - [ ] Any key except `y` keeps the pane. `y` kills it and the list reloads.

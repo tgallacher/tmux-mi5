@@ -10,6 +10,6 @@ fi
 plugin_dir=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 key=$(tmux show-option -gqv "@mi5_key_picker")
-key=${key:-g}
+key=${key:-G}
 
 tmux bind-key "$key" display-popup -E -w 80% -h 60% "\"$plugin_dir/bin/mi5\" picker"
