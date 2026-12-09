@@ -199,10 +199,9 @@ mi5_picker_jump() {
 mi5_picker_mask_age() { sed -E $'s/^([^\t]*\t)[0-9]+s /\\1s /'; }
 
 # fzf row/match flags, shared with the tests. Fields: 1 pane id (hidden),
-# 2 age, 3 state, 4 rest. Show 2.., match all shown fields except state.
+# 2 age, 3 state, 4 rest. Show 2.., match only the rest (not age, not state).
 # --nth indexes the fields after --with-nth: 1 age, 2 state, 3.. rest.
-# shellcheck disable=SC2054 # the comma belongs to the fzf flag value
-MI5_PICKER_MATCH_FLAGS=(--delimiter=$'\t' --with-nth=2.. --nth=1,3.. --tabstop=1)
+MI5_PICKER_MATCH_FLAGS=(--delimiter=$'\t' --with-nth=2.. --nth=3.. --tabstop=1)
 
 mi5_picker_interactive() {
   if ! command -v fzf >/dev/null; then

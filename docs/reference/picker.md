@@ -14,8 +14,8 @@
 
 One line (changed 2026-12-08): age, state, agent, session:window.pane, cwd, summary. No preview window. The summary moved into the row as the last column. No `capture-pane`.
 
-- Fields (tab-separated): pane id (hidden), age, state, rest (agent, session:window.pane, cwd, summary). fzf flags: `--with-nth=2.. --nth=1,3.. --tabstop=1` (`MI5_PICKER_MATCH_FLAGS` in `lib/picker.sh`).
-- Search: matches age, agent, session:window.pane, cwd, summary. Ignores state (`working`, `needs-input`, `done`, `done!`), so `dot` does not match every `done` row. State stays visible.
+- Fields (tab-separated): pane id (hidden), age, state, rest (agent, session:window.pane, cwd, summary). fzf flags: `--with-nth=2.. --nth=3.. --tabstop=1` (`MI5_PICKER_MATCH_FLAGS` in `lib/picker.sh`).
+- Search: matches agent, session:window.pane, cwd, summary. Ignores age and state (`working`, `needs-input`, `done`, `done!`), so `dot` does not match every `done` row. Age and state stay visible.
 - Age: first column, width 4, left-aligned (`%-4s`). Two spaces separate age from state.
 - State: fixed width. Agent, session:window.pane, cwd: pad to the longest value in the list (counted in characters). The summary column always lines up.
 - Summary: last column, so a long summary never pushes other columns out.

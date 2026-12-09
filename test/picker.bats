@@ -70,13 +70,17 @@ teardown() {
   [[ ${lines[1]} == "$PANE_B"$'\t'"5m   "$'\t'"done!      "$'\t'* ]]
 }
 
-@test "search ignores state but matches other columns" {
+@test "search ignores age and state but matches other columns" {
   command -v fzf >/dev/null || skip 'fzf not installed'
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$PANE_A" "done" "" claude $((NOW - 60)) /dot-files "" \
     "$PANE_B" "done" "" claude $((NOW - 30)) /srv/x "" >"$LIST_FILE"
   search() { mi5_picker --list | fzf --filter="$1" --exact "${MI5_PICKER_MATCH_FLAGS[@]}"; }
   run search done
+  [ -z "$output" ]
+  run search 30s
+  [ -z "$output" ]
+  run search 1m
   [ -z "$output" ]
   run search dot
   [ "${#lines[@]}" -eq 1 ]
