@@ -29,13 +29,17 @@ Rejected alternative: skip the notification when payload `permission_mode` is `a
 
 ## Acceptance criteria
 
-- [ ] `@mi5_input_delay` is read in `lib/options.sh` (default 3).
-- [ ] Option is documented in `README.md` and `docs/reference/config.md` (remove "planned").
-- [ ] bats test: state flips to `working` within the delay, no notification is sent.
-- [ ] bats test: state stays `needs-input`, notification is sent after the delay.
-- [ ] The background job is detached. It never blocks or fails the hook. The hook always exits 0.
-- [ ] `done` still notifies at once.
-- [ ] shellcheck is clean.
-- [ ] `bats test/` passes.
+- [x] `@mi5_input_delay` is read with `mi5_option` (default 3). `lib/options.sh` needed no change.
+- [x] Option is documented in `README.md` and `docs/reference/config.md` (remove "planned").
+- [x] bats test: state flips to `working` within the delay, no notification is sent.
+- [x] bats test: state stays `needs-input`, notification is sent after the delay.
+- [x] The background job is detached. It never blocks or fails the hook. The hook always exits 0.
+- [x] `done` still notifies at once.
+- [x] shellcheck is clean.
+- [x] `bats test/` passes.
 
 ## Comments
+
+- Done on branch `tfg/notify-debounce`. Also added: `@mi5_input_delay 0` notifies at once; non-numeric value falls back to 3.
+- Known limit (ponytail comment in `bin/mi5`): same-second `needs-input`, `working`, `needs-input` can notify twice. `updated` has 1 s resolution. Fix: nonce field in the state file.
+- `bats test/` 0 failures, shellcheck clean (run 2026-12-09).

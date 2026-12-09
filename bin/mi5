@@ -94,8 +94,41 @@ mi5_hook_update() {
   mi5_state_write "$TMUX_PANE" "$new_state" "$result" "$error" "$agent" "$session" "$window" "$cwd" "$transcript"
 
   if [[ $new_state != working && ( $new_state != "$prev_state" || $result != "$prev_result" ) ]]; then
-    mi5_hook_notify "$agent" "$session" "$window" "$new_state" "$error"
+    if [[ $new_state == needs-input ]]; then
+      mi5_hook_notify_delayed "$file" "$agent" "$session" "$window" "$error"
+    else
+      mi5_hook_notify "$agent" "$session" "$window" "$new_state" "$error"
+    fi
   fi
+}
+
+# Usage: mi5_hook_notify_delayed <state_file> <agent> <session> <window> <error>
+# Claude fires PermissionRequest even when auto mode approves the call. Wait
+# @mi5_input_delay seconds, then notify only if the state file still shows the
+# same needs-input write. Delay 0 notifies at once.
+# ponytail: "same write" = same `updated` (1 s resolution). needs-input,
+# working, needs-input inside one second can notify twice. Fix then: add a
+# nonce field to the state file.
+mi5_hook_notify_delayed() {
+  local file=$1 agent=$2 session=$3 window=$4 error=$5
+  local delay updated
+  delay=$(mi5_option input_delay 3)
+  [[ $delay =~ ^[0-9]+$ ]] || delay=3
+  if (( delay == 0 )); then
+    mi5_hook_notify "$agent" "$session" "$window" needs-input "$error"
+    return 0
+  fi
+
+  mi5_state_load "$file" || return 0
+  updated=${MI5_STATE[updated]-}
+  # Detached: no inherited stdio or extra fds, so the agent never waits on this job.
+  (
+    sleep "$delay"
+    mi5_state_load "$file" || exit 0
+    [[ ${MI5_STATE[state]-} == needs-input && ${MI5_STATE[updated]-} == "$updated" ]] || exit 0
+    mi5_hook_notify "$agent" "$session" "$window" needs-input "$error"
+  ) </dev/null >/dev/null 2>&1 3>&- &
+  return 0
 }
 
 # Usage: mi5_hook_notify <agent> <session> <window> <state> <error>

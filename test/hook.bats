@@ -17,6 +17,21 @@ setup() {
   MI5=$BATS_TEST_DIRNAME/../bin/mi5
   PID=$(tmux -L "$SOCK" display-message -p '#{pid}')
   FILE=$XDG_STATE_HOME/tmux-mi5/$PID-${TMUX_PANE#%}
+
+  # Stub osascript: records each call as one line in $RECORD. Never shows a real notification.
+  RECORD=$TMP/notifications
+  cat > "$TMP/bin/osascript" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$MI5_STUB_RECORD"
+STUB
+  chmod +x "$TMP/bin/osascript"
+  export MI5_STUB_RECORD=$RECORD
+  export PATH="$TMP/bin:$PATH"
+}
+
+# Number of recorded notifications.
+notifications() {
+  if [[ -f $RECORD ]]; then wc -l < "$RECORD" | tr -d ' '; else echo 0; fi
 }
 
 teardown() {
@@ -91,4 +106,35 @@ teardown() {
 @test "unknown subcommand exits 2" {
   run "$MI5" bogus
   [ "$status" -eq 2 ]
+}
+
+@test "needs-input that flips to working inside the delay sends no notification" {
+  tmux -L "$SOCK" set -g @mi5_input_delay 1
+  "$MI5" hook claude PermissionRequest <<< '{}'
+  "$MI5" hook claude PostToolUse <<< '{}'
+  sleep 2 # wait past the delay, then assert that nothing arrived
+  [ "$(notifications)" -eq 0 ]
+}
+
+@test "needs-input unchanged past the delay sends one notification" {
+  tmux -L "$SOCK" set -g @mi5_input_delay 1
+  "$MI5" hook claude PermissionRequest <<< '{}'
+  [ "$(notifications)" -eq 0 ]
+  for _ in $(seq 1 40); do
+    [[ $(notifications) -eq 1 ]] && break
+    sleep 0.1
+  done
+  [ "$(notifications)" -eq 1 ]
+  grep -q 'needs-input' "$RECORD"
+}
+
+@test "done notifies at once, without the input delay" {
+  tmux -L "$SOCK" set -g @mi5_input_delay 5
+  "$MI5" hook claude Stop <<< '{}'
+  for _ in $(seq 1 20); do
+    [[ $(notifications) -eq 1 ]] && break
+    sleep 0.1
+  done
+  [ "$(notifications)" -eq 1 ]
+  grep -q 'done' "$RECORD"
 }

@@ -41,7 +41,7 @@ The `PermissionRequest` and `PreToolUse` sections came from fetch summaries.
 
 - `Stop` does not fire on user interrupt. State stays `working`. `PostToolUseFailure` has optional `is_interrupt`. Unverified if it covers a mid-turn Esc. See `.scratch/stuck-states`.
 - A user denying a permission prompt has no event. State stays `needs-input` until the next `PostToolUse`, `Stop` or `UserPromptSubmit`. See `.scratch/stuck-states`.
-- `PermissionRequest` fires even when Claude auto mode approves the call. See `.scratch/notify-debounce`.
+- `PermissionRequest` fires even when Claude auto mode approves the call. mi5 delays the `needs-input` notification to hide this (see [notifications.md](notifications.md)).
 
 ## Transcript entries
 

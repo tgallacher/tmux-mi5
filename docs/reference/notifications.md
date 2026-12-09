@@ -30,4 +30,5 @@ If notifications land in Notification Center but no banner shows:
 ## Limits
 
 - No notification when tmux runs on a remote host over SSH.
-- Known issue: auto mode causes a spurious `needs-input` notification. See `.scratch/notify-debounce`.
+- `needs-input` notifies after `@mi5_input_delay` seconds (default 3), and only if the state is unchanged. This hides the spurious notification from Claude auto mode (see [claude-hooks.md](claude-hooks.md)). Real prompts notify late by the delay.
+- Two `needs-input` writes inside one second (`needs-input`, `working`, `needs-input`) can notify twice: `updated` has 1 s resolution.

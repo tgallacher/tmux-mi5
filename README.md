@@ -73,6 +73,7 @@ Set in `~/.tmux.conf`. Example: `set -g @mi5_notify off`.
 | `@mi5_key_picker` | `g` | Picker key (after prefix). |
 | `@mi5_notify` | `on` | Master notification switch. |
 | `@mi5_notify_states` | `needs-input,done` | States that notify. |
+| `@mi5_input_delay` | `3` | Seconds to wait before a `needs-input` notification. `0` notifies at once. |
 
 Reload tmux config after a change to `@mi5_key_picker`.
 
