@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Point the local TPM plugin symlink at a worktree, for testing.
+#   scripts/dev-link <worktree-dir>
+# Does nothing else: reload tmux config yourself.
+
+set -euo pipefail
+
+link=${MI5_DEV_LINK:-$HOME/.tmux/plugins/tmux-mi5}
+
+if [[ $# -ne 1 ]]; then
+  echo "usage: dev-link <worktree-dir>" >&2
+  exit 2
+fi
+
+target=$(cd -P "$1" 2> /dev/null && pwd) || {
+  echo "dev-link: not a directory: $1" >&2
+  exit 1
+}
+
+if [[ ! -f $target/mi5.tmux ]]; then
+  echo "dev-link: $target has no mi5.tmux" >&2
+  exit 1
+fi
+
+# Remove only a symlink. Never delete a real directory or file.
+if [[ -L $link ]]; then
+  rm "$link"
+elif [[ -e $link ]]; then
+  echo "dev-link: $link exists and is not a symlink; not touching it" >&2
+  exit 1
+fi
+
+ln -s "$target" "$link"
+echo "$link -> $target"
