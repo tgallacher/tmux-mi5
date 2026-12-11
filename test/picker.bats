@@ -105,7 +105,7 @@ summary_column() {
   printf '%s' "${#prefix}"
 }
 
-@test "--list aligns the summary column when a cwd exceeds 30 characters" {
+@test "--list aligns the summary column when a cwd exceeds the width cap" {
   long=/very/long/path/that/is/over/thirty/characters/deep
   write_transcript '{"type":"ai-title","aiTitle":"SUMMARY"}'
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
@@ -114,6 +114,30 @@ summary_column() {
   run mi5_picker --list
   [ "${#lines[@]}" -eq 2 ]
   [ "$(summary_column "${lines[0]}")" -eq "$(summary_column "${lines[1]}")" ]
+}
+
+@test "--list shortens cwd to the last 2 segments with a leading ellipsis" {
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_A" working "" claude $((NOW - 60)) "$HOME/Code/tgallacher/tmux-mi6" "" \
+    "$PANE_B" working "" claude $((NOW - 30)) /srv/x "" \
+    "$PANE_C" working "" claude $((NOW - 20)) "$HOME/proj" "" >"$LIST_FILE"
+  run mi5_picker --list
+  [[ ${lines[2]} == *" …/tgallacher/tmux-mi6 "* ]]
+  [[ ${lines[1]} == *" /srv/x "* ]]
+  [[ ${lines[0]} == *" ~/proj "* ]]
+}
+
+@test "--list cuts a long cwd from the left to 24 characters" {
+  out=$(mi5_picker_short_cwd /a/bbbbbbbbbbbbbbbbbbbbbbbbbbbb/cc)
+  [ "$out" = "…bbbbbbbbbbbbbbbbbbbb/cc" ]
+  [ "${#out}" -eq 24 ]
+}
+
+@test "--list shows no cwd for an empty cwd" {
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_A" working "" claude $((NOW - 60)) "" "" >"$LIST_FILE"
+  run mi5_picker --list
+  [[ ${lines[0]} == *" no cwd "* ]]
 }
 
 @test "--list aligns the summary column by characters for multibyte cwds" {

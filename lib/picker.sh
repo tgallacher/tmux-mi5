@@ -39,6 +39,29 @@ mi5_picker_pad() {
   printf '%s%*s' "$1" $(($2 - ${#1})) ''
 }
 
+# Usage: mi5_picker_short_cwd <cwd>
+# Last 2 path segments, "…/" prefix when cut (~ counts as a segment). Capped at
+# 24 characters, cut from the left so the tail stays. Empty input: "no cwd".
+# Needs a UTF-8 locale (set by the caller).
+mi5_picker_short_cwd() {
+  local path=$1 max=24 trimmed
+  local -a seg
+  if [[ -z $path ]]; then
+    printf 'no cwd'
+    return
+  fi
+  trimmed=${path#/}
+  trimmed=${trimmed%/}
+  IFS=/ read -ra seg <<<"$trimmed"
+  if ((${#seg[@]} > 2)); then
+    path="…/${seg[-2]}/${seg[-1]}"
+  fi
+  if ((${#path} > max)); then
+    path="…${path: -$((max - 1))}"
+  fi
+  printf '%s' "$path"
+}
+
 mi5_picker_list() {
   if declare -F mi5_gc >/dev/null; then
     mi5_gc
@@ -58,7 +81,7 @@ mi5_picker_list() {
     done
   fi
 
-  local pane_id state result agent updated cwd transcript marker label age
+  local pane_id state result updated cwd transcript marker label age
   # Fields are split on US (0x1f): tab IFS would drop empty fields.
   # Prefix a sort rank, sort (rank asc, updated desc), then drop the rank.
   mi5_state_list |
@@ -75,7 +98,7 @@ mi5_picker_list() {
     {
       local -a ids=() ages=() markers=() labels=() cwds=() summaries=()
       local w_label=0 w_cwd=0 i
-      while IFS=$'\037' read -r pane_id state result agent updated cwd transcript; do
+      while IFS=$'\037' read -r pane_id state result _ updated cwd transcript; do
         marker=$state
         if [[ $state == "done" && $result == error ]]; then
           marker='done!'
@@ -84,6 +107,7 @@ mi5_picker_list() {
         label=${label:-$pane_id}
         age=$(mi5_picker_age $((now - updated)))
         cwd=${cwd/#"$HOME"/\~}
+        cwd=$(mi5_picker_short_cwd "$cwd")
         ids+=("$pane_id")
         ages+=("$age")
         markers+=("$marker")
