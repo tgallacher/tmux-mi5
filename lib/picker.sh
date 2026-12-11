@@ -73,8 +73,8 @@ mi5_picker_list() {
     cut -f2- |
     tr '\t' '\037' |
     {
-      local -a ids=() ages=() markers=() agents=() labels=() cwds=() summaries=()
-      local w_agent=0 w_label=0 w_cwd=0 i
+      local -a ids=() ages=() markers=() labels=() cwds=() summaries=()
+      local w_label=0 w_cwd=0 i
       while IFS=$'\037' read -r pane_id state result agent updated cwd transcript; do
         marker=$state
         if [[ $state == "done" && $result == error ]]; then
@@ -87,11 +87,9 @@ mi5_picker_list() {
         ids+=("$pane_id")
         ages+=("$age")
         markers+=("$marker")
-        agents+=("$agent")
         labels+=("$label")
         cwds+=("$cwd")
         summaries+=("$(mi5_picker_summary "$transcript")")
-        ((${#agent} > w_agent)) && w_agent=${#agent}
         ((${#label} > w_label)) && w_label=${#label}
         ((${#cwd} > w_cwd)) && w_cwd=${#cwd}
       done
@@ -100,8 +98,6 @@ mi5_picker_list() {
         # Tabs split age and state into their own fzf fields (state is not
         # searched). --tabstop=1 renders each tab as one space.
         printf '%s\t%-4s \t%-11s\t' "${ids[i]}" "${ages[i]}" "${markers[i]}"
-        mi5_picker_pad "${agents[i]}" "$w_agent"
-        printf ' '
         mi5_picker_pad "${labels[i]}" "$w_label"
         printf ' '
         mi5_picker_pad "${cwds[i]}" "$w_cwd"

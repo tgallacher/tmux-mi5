@@ -8,7 +8,7 @@ The Picker's fuzzy search matches the State marker (`working`, `needs-input`, `d
 
 ## Solution
 
-Search ignores the State and age columns. Both stay visible, in the same position and alignment. All other visible columns stay searchable: agent, session:window.pane label, cwd, and summary. A query such as `dot` matches only sessions whose other columns match.
+Search ignores the State and age columns. Both stay visible, in the same position and alignment. All other visible columns stay searchable: session:window.pane label, cwd, and summary. A query such as `dot` matches only sessions whose other columns match.
 
 ## User Stories
 
@@ -20,7 +20,7 @@ Search ignores the State and age columns. Both stay visible, in the same positio
 6. As a Picker user, I want the row columns to stay aligned as today, so that the Picker is as readable as before.
 7. As a Picker user, I want to search by cwd, so that I can find a session by its project directory.
 8. As a Picker user, I want to search by session:window.pane label, so that I can find a session by its tmux location.
-9. As a Picker user, I want to search by agent name, so that I can find sessions of one agent.
+9. ~~As a Picker user, I want to search by agent name, so that I can find sessions of one agent.~~ (Dropped: the picker no longer has an agent column.)
 10. As a Picker user, I want to search by summary text, so that I can find a session by its task or PR.
 11. As a Picker user, I want search to ignore age, so that a query like `5m` does not match every row of that age. (Changed from "search by age" after implementation.)
 12. As a Picker user, I want the sort order (needs-input, done, working; newest first) unchanged, so that my muscle memory still works.
@@ -33,9 +33,9 @@ Search ignores the State and age columns. Both stay visible, in the same positio
 
 ## Implementation Decisions
 
-- The Picker row builder emits State as its own tab-separated field. Row shape: `pane id`, `age`, `state`, then the rest (agent, label, cwd, summary).
+- The Picker row builder emits State as its own tab-separated field. Row shape: `pane id`, `age`, `state`, then the rest (label, cwd, summary).
 - The pane id stays the first, hidden field. Enter and ctrl-x keep reading it as field 1.
-- fzf shows fields 2 onward and matches only the rest (agent, label, cwd, summary), not age or State. Flags: `--with-nth=2..`, `--nth=3..`, `--tabstop=1`.
+- fzf shows fields 2 onward and matches only the rest (label, cwd, summary), not age or State. Flags: `--with-nth=2..`, `--nth=3..`, `--tabstop=1`.
 - `--nth` indexes the fields after `--with-nth`, not the original fields. This was verified on fzf 0.74.5.
 - `--tabstop=1` keeps today's column alignment, because rows are already space-padded. Interactive rendering is unverified and needs one manual check in the real Picker.
 - The fzf match flags move into one shared definition, used by the interactive Picker and the test.

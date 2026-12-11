@@ -59,9 +59,9 @@ teardown() {
 
 @test "--list formats marker, live label, home as ~, age" {
   run mi5_picker --list
-  [[ ${lines[0]} == *30s*needs-input*claude*alpha:0.1*"~"* ]]
-  [[ ${lines[1]} == *5m*'done!'*claude*alpha:0.2*/srv/x* ]]
-  [[ ${lines[2]} == *2h*working*claude*alpha:0.0*"~/proj"* ]]
+  [[ ${lines[0]} == *30s*needs-input*alpha:0.1*"~"* ]]
+  [[ ${lines[1]} == *5m*'done!'*alpha:0.2*/srv/x* ]]
+  [[ ${lines[2]} == *2h*working*alpha:0.0*"~/proj"* ]]
 }
 
 @test "--list puts age first, then state, as separate tab fields" {
