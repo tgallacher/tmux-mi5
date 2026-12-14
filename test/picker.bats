@@ -31,6 +31,8 @@ setup() {
   # shellcheck disable=SC2329
   mi5_state_list() { cat "$LIST_FILE"; }
 
+  # shellcheck source=../lib/options.sh
+  source "$BATS_TEST_DIRNAME/../lib/options.sh"
   # shellcheck source=../lib/picker.sh
   source "$BATS_TEST_DIRNAME/../lib/picker.sh"
 }
@@ -283,4 +285,109 @@ RESET=$'\e[0m'
   run mi5_picker_mask_age < <(printf '%%1\t42s   working x title 10s\n%%2\t5m    done x x\n')
   [ "${lines[0]}" = $'%1\ts   working x title 10s' ]
   [ "${lines[1]}" = $'%2\t5m    done x x' ]
+}
+
+@test "mask_age: masks the age of a dimmed row" {
+  run mi5_picker_mask_age < <(printf '%%1\t\e[2m42s  done\n')
+  [ "$output" = $'%1\t\e[2ms  done' ]
+}
+
+# --- Old done rows ---
+
+DIM=$'\e[2m'
+
+# Fake state list: one `done` row per given age in seconds, on $PANE_A..C.
+# Usage: done_rows <age> [<age> ...]
+done_rows() {
+  local panes=("$PANE_A" "$PANE_B" "$PANE_C") i=0 age
+  : >"$LIST_FILE"
+  for age in "$@"; do
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      "${panes[i]}" "done" "" claude $((NOW - age)) "/dir$i" "" >>"$LIST_FILE"
+    i=$((i + 1))
+  done
+}
+
+@test "old done: dims at threshold, not below it" {
+  done_rows 14399 14400 20000
+  run mi5_picker --list
+  # Sorted newest first: 14399, 14400, 20000.
+  [[ ${lines[0]} != *"$DIM"* ]]
+  [[ ${lines[1]} == *"$DIM"* ]]
+  [[ ${lines[2]} == *"$DIM"* ]]
+}
+
+@test "old done: done! needs-input and working are never dimmed" {
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_A" "done" error claude $((NOW - 99999)) /a "" \
+    "$PANE_B" needs-input "" claude $((NOW - 99999)) /b "" \
+    "$PANE_C" working "" claude $((NOW - 99999)) /c "" >"$LIST_FILE"
+  run mi5_picker --list
+  [[ $output != *"$DIM"* ]]
+}
+
+@test "old done: threshold option parses units, falls back on invalid, 0 disables" {
+  done_rows 120
+  tmux set -g @mi5_done_dim_after 2m
+  [[ $(mi5_picker --list) == *"$DIM"* ]]
+  tmux set -g @mi5_done_dim_after 3m
+  [[ $(mi5_picker --list) != *"$DIM"* ]]
+  tmux set -g @mi5_done_dim_after bogus
+  [ "$(mi5_picker_dim_after)" -eq 14400 ]
+  tmux set -g @mi5_done_dim_after 2d
+  [ "$(mi5_picker_dim_after)" -eq 172800 ]
+  done_rows 99999
+  tmux set -g @mi5_done_dim_after 0
+  [[ $(mi5_picker --list) != *"$DIM"* ]]
+}
+
+@test "old done: stays in the list, summary resets keep the dim" {
+  write_transcript "$AI"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$PANE_B" "done" "" claude $((NOW - 20000)) /srv/x "$TRANSCRIPT" >"$LIST_FILE"
+  run mi5_picker --list
+  [ "${#lines[@]}" -eq 1 ]
+  [[ $output == *"${RESET}${DIM}"* ]]
+}
+
+@test "old done: search excludes it with the toggle off, includes it with the toggle on" {
+  command -v fzf >/dev/null || skip 'fzf not installed'
+  done_rows 60 20000
+  search() { mi5_picker --list | fzf --filter=dir --exact "$@"; }
+  run search "${MI5_PICKER_MATCH_FLAGS[@]}"
+  [ "${#lines[@]}" -eq 1 ]
+  [[ $output == "$PANE_A"$'\t'* ]]
+  run search "${MI5_PICKER_MATCH_FLAGS[@]}" --nth="$MI5_PICKER_NTH_ON"
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+@test "old done: toggle on still ignores age and state" {
+  command -v fzf >/dev/null || skip 'fzf not installed'
+  done_rows 20000
+  search() { mi5_picker --list | fzf --filter=done --exact "${MI5_PICKER_MATCH_FLAGS[@]}" --nth="$MI5_PICKER_NTH_ON"; }
+  run search
+  [ -z "$output" ]
+}
+
+@test "old done: toggle flips the flag file and prints matching actions" {
+  flag=$BATS_TEST_TMPDIR/flag
+  run mi5_picker --toggle-old "$flag"
+  [[ $output == *"change-nth($MI5_PICKER_NTH_ON)"*": on)"*"reload-sync("* ]]
+  [ -e "$flag" ]
+  run mi5_picker --toggle-old "$flag"
+  [[ $output == *"change-nth($MI5_PICKER_NTH_OFF)"*": off)"*"reload-sync("* ]]
+  [ ! -e "$flag" ]
+}
+
+@test "old done: toggle on un-dims old rows and keeps their shape" {
+  done_rows 20000
+  run mi5_picker --list
+  dimmed=$output
+  [[ $dimmed == *"$DIM"* ]]
+  export MI5_PICKER_SHOW_OLD_FILE=$BATS_TEST_TMPDIR/on
+  : >"$MI5_PICKER_SHOW_OLD_FILE"
+  run mi5_picker --list
+  [[ $output != *"$DIM"* ]]
+  # Same shape: the extra tab stays, so field 4 still holds the rest.
+  [[ $output == *$'\t\t'* ]]
 }

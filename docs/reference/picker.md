@@ -7,6 +7,8 @@
 - Enter: jump (`switch-client`, `select-window`, `select-pane`).
 - Kill pane: `ctrl-x`, active only inside the picker. It asks `Kill <session:window.pane>? [y/N]` first (fzf `execute` runs `mi5 picker --kill`, which reads one key). Only `y` kills. Then the list reloads.
 - Sort: `needs-input`, then `done`, then `working`.
+- Old done: a row with State `done`, Result success and `age >= @mi5_done_dim_after` (default `4h`, `0` off). `done!`, `needs-input` and `working` never qualify. See "Old done rows".
+- `ctrl-o`: include Old done rows in search. Session-local, off at every open, not persisted. The header ends `: off` or `: on`.
 - Empty list: popup shows `No agents running` and closes on any key.
 - Not included: clear-state action, quick reply, scope toggle.
 
@@ -14,13 +16,23 @@
 
 One line (changed 2026-12-11: agent column dropped, cwd shortened; 2026-12-08): age, state, session:window.pane, cwd, summary. No preview window. The summary moved into the row as the last column. No `capture-pane`.
 
-- Fields (tab-separated): pane id (hidden), age, state, rest (session:window.pane, cwd, summary). fzf flags: `--with-nth=2.. --nth=3.. --tabstop=1` (`MI5_PICKER_MATCH_FLAGS` in `lib/picker.sh`).
+- Fields (tab-separated): pane id (hidden), age, state, rest (session:window.pane, cwd, summary). fzf flags: `--with-nth=2.. --nth=3 --tabstop=1` (`MI5_PICKER_MATCH_FLAGS` in `lib/picker.sh`).
 - Search: matches session:window.pane, cwd, summary. Ignores age and state (`working`, `needs-input`, `done`, `done!`), so `dot` does not match every `done` row. Age and state stay visible.
 - Age: first column, width 4, left-aligned (`%-4s`). Two spaces separate age from state.
 - Cwd: from the state file, `$HOME` shown as `~`. Last 2 path segments (`~` counts as one), prefix `…/` when cut: `~/Code/tgallacher/tmux-mi6/main` shows as `…/tmux-mi6/main`. Capped at 24 characters, cut from the left (tail kept, leading `…`). Empty cwd shows `no cwd`. Search matches the shown text only: fzf cannot search a hidden field.
 - State: fixed width. session:window.pane, cwd: pad to the longest value in the list (counted in characters). The summary column always lines up.
 - Summary: last column, so a long summary never pushes other columns out.
 - One line: a row never contains a newline. Title and PR sit on the same line, separated by two spaces. fzf does not wrap rows (default). The terminal width clips the rest.
+
+## Old done rows
+
+- Display: the whole row is dimmed (`\e[2m`). Summary resets (`\e[0m`) re-apply the dim. Sort is unchanged. Enter and `ctrl-x` work as on any row.
+- Toggle on: the rows are not dimmed. `ctrl-o` also reloads the list. `mi5_picker_list` checks the flag file named in `MI5_PICKER_SHOW_OLD_FILE` (exported by the picker, inherited by the refresh loop and fzf reloads). The row shape stays the same.
+- Search: with an empty query they show. With the toggle off, a query never matches them. With the toggle on, they match like any row.
+- Mechanism: an Old done row has an extra tab, so its session:window.pane, cwd and summary sit in field 4. Normal rows have them in field 3. The default `--nth=3` skips field 4. `ctrl-o` runs `mi5 picker --toggle-old <flag file>` (fzf `transform`), which flips the flag file and prints `change-nth(3..4)` or `change-nth(3)` plus the new header. `MI5_PICKER_NTH_OFF` and `MI5_PICKER_NTH_ON` in `lib/picker.sh` hold the values.
+- The state column is one character narrower on Old done rows (10, not 11) to offset the extra tab.
+- Live refresh: the dim code is part of the row, so a row that crosses the threshold changes the list and reloads within 1 s. The mask (`mi5_picker_mask_age`) accepts the dim code before the age.
+- A reload keeps the current `--nth`: it is a fzf setting, not a row property.
 
 ## Summary
 

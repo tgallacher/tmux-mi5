@@ -51,3 +51,7 @@ _Avoid_: Description, preview
 **Stale state**:
 A state file whose pane or agent no longer exists.
 _Avoid_: Orphan, dead state
+
+**Old done**:
+A picker row with State `done`, Result success, and age at or past `@mi5_done_dim_after` (default 4h). It shows dimmed and stays out of search unless `ctrl-o` includes it.
+_Avoid_: Stale (see Stale state), expired

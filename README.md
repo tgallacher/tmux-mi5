@@ -61,6 +61,7 @@ The snippet assumes the path `~/.tmux/plugins/tmux-mi5`.
 - Rows sort by state: `needs-input`, then `done`, then `working`.
 - `Enter` jumps to the pane.
 - `ctrl-x` kills the selected pane. Press `y` at the `[y/N]` prompt to confirm.
+- `ctrl-o` includes Old done rows in search (off each time the picker opens). An Old done row is a `done` session (not `done!`) older than `@mi5_done_dim_after`. It shows dimmed and stays out of search results.
 - `Esc` closes the picker.
 - With no agents, the popup shows `No agents running`. Press any key to close.
 
@@ -74,6 +75,7 @@ Set in `~/.tmux.conf`. Example: `set -g @mi5_notify off`.
 | `@mi5_notify` | `on` | Master notification switch. |
 | `@mi5_notify_states` | `needs-input,done` | States that notify. |
 | `@mi5_input_delay` | `3` | Seconds to wait before a `needs-input` notification. `0` notifies at once. |
+| `@mi5_done_dim_after` | `4h` | Age at which a `done` row dims and leaves search. Integer plus `s`, `m`, `h` or `d`. `0` turns it off. |
 
 Reload tmux config after a change to `@mi5_key_picker`.
 

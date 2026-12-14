@@ -5,6 +5,7 @@
 #   (none)               interactive fzf picker
 #   --list               print fzf rows: pane_id<TAB>formatted row
 #   --kill <pane_id>     confirm on stdin, then kill the pane
+#   --toggle-old <file>  flip the Old done search toggle, print fzf actions
 
 mi5_picker_wait_key() {
   read -rsn1 || true
@@ -25,6 +26,27 @@ mi5_picker_age() {
   else
     printf '%dd' $((seconds / 86400))
   fi
+}
+
+# Usage: mi5_picker_dim_after
+# Prints the Old done threshold in seconds. Option @mi5_done_dim_after: integer
+# plus unit s, m, h or d. Invalid value: 4h. 0: feature off.
+mi5_picker_dim_after() {
+  local value n
+  value=$(mi5_option done_dim_after 4h)
+  if [[ $value == 0 ]]; then
+    printf 0
+    return
+  fi
+  [[ $value =~ ^([0-9]+)([smhd])$ ]] || value=4h
+  [[ $value =~ ^([0-9]+)([smhd])$ ]]
+  n=$((10#${BASH_REMATCH[1]}))
+  case ${BASH_REMATCH[2]} in
+    s) printf '%d' "$n" ;;
+    m) printf '%d' $((n * 60)) ;;
+    h) printf '%d' $((n * 3600)) ;;
+    d) printf '%d' $((n * 86400)) ;;
+  esac
 }
 
 # Live "session:window.pane" for a pane id. Empty output if the pane is gone.
@@ -82,6 +104,8 @@ mi5_picker_list() {
   fi
 
   local pane_id state result updated cwd transcript marker label age
+  local dim_after
+  dim_after=$(mi5_picker_dim_after)
   # Fields are split on US (0x1f): tab IFS would drop empty fields.
   # Prefix a sort rank, sort (rank asc, updated desc), then drop the rank.
   mi5_state_list |
@@ -96,7 +120,7 @@ mi5_picker_list() {
     cut -f2- |
     tr '\t' '\037' |
     {
-      local -a ids=() ages=() markers=() labels=() cwds=() summaries=()
+      local -a ids=() ages=() markers=() labels=() cwds=() summaries=() olds=()
       local w_label=0 w_cwd=0 i
       while IFS=$'\037' read -r pane_id state result _ updated cwd transcript; do
         marker=$state
@@ -108,6 +132,13 @@ mi5_picker_list() {
         age=$(mi5_picker_age $((now - updated)))
         cwd=${cwd/#"$HOME"/\~}
         cwd=$(mi5_picker_short_cwd "$cwd")
+        # Old done: success `done` at or past the threshold (0 = off).
+        if ((dim_after > 0 && now - updated >= dim_after)) &&
+          [[ $state == done && $result != error ]]; then
+          olds+=(1)
+        else
+          olds+=(0)
+        fi
         ids+=("$pane_id")
         ages+=("$age")
         markers+=("$marker")
@@ -118,9 +149,27 @@ mi5_picker_list() {
         ((${#cwd} > w_cwd)) && w_cwd=${#cwd}
       done
       # Pad by characters (printf pads by bytes). Summary is last, unpadded.
+      local dim=$'\e[2m' reset=$'\e[0m' summary
+      # Toggle on (flag file exists): no dim. The row shape stays the same.
+      if [[ -e ${MI5_PICKER_SHOW_OLD_FILE:-} ]]; then
+        dim=''
+      fi
       for i in "${!ids[@]}"; do
         # Tabs split age and state into their own fzf fields (state is not
         # searched). --tabstop=1 renders each tab as one space.
+        if ((olds[i])); then
+          # Old done: the rest sits in field 4, outside the default --nth, so
+          # search skips it until ctrl-o widens --nth. The extra tab takes one
+          # column, so the state pads to 10 to keep the columns aligned.
+          # Dim the whole row; re-dim after each reset in the summary.
+          summary=${summaries[i]//"$reset"/"$reset$dim"}
+          printf '%s\t%s%-4s \t%-10s\t\t' "${ids[i]}" "$dim" "${ages[i]}" "${markers[i]}"
+          mi5_picker_pad "${labels[i]}" "$w_label"
+          printf ' '
+          mi5_picker_pad "${cwds[i]}" "$w_cwd"
+          printf ' %s%s\n' "$summary" "${dim:+$reset}"
+          continue
+        fi
         printf '%s\t%-4s \t%-11s\t' "${ids[i]}" "${ages[i]}" "${markers[i]}"
         mi5_picker_pad "${labels[i]}" "$w_label"
         printf ' '
@@ -216,12 +265,32 @@ mi5_picker_jump() {
 }
 
 # Mask a seconds-age right after the first tab of each row: `%1<TAB>42s ` -> `%1<TAB>s `.
-mi5_picker_mask_age() { sed -E $'s/^([^\t]*\t)[0-9]+s /\\1s /'; }
+mi5_picker_mask_age() { sed -E $'s/^([^\t]*\t(\e\\[2m)?)[0-9]+s /\\1s /'; }
 
 # fzf row/match flags, shared with the tests. Fields: 1 pane id (hidden),
 # 2 age, 3 state, 4 rest. Show 2.., match only the rest (not age, not state).
-# --nth indexes the fields after --with-nth: 1 age, 2 state, 3.. rest.
-MI5_PICKER_MATCH_FLAGS=(--delimiter=$'\t' --with-nth=2.. --nth=3.. --tabstop=1)
+# --nth indexes the fields after --with-nth: 1 age, 2 state, 3 rest. Old done
+# rows keep the rest in field 4, so --nth=3 skips them and 3..4 includes them.
+MI5_PICKER_NTH_OFF=3
+MI5_PICKER_NTH_ON=3..4
+MI5_PICKER_MATCH_FLAGS=(--delimiter=$'\t' --with-nth=2.. --nth="$MI5_PICKER_NTH_OFF" --tabstop=1)
+
+MI5_PICKER_HEADER='enter: jump  ctrl-x: kill pane  ctrl-o: include old sessions'
+
+# Usage: mi5_picker_toggle_old <flag_file>
+# Flips the toggle (file present = on) and prints the fzf actions that apply it.
+mi5_picker_toggle_old() {
+  if [[ -e $1 ]]; then
+    rm -f "$1"
+    printf 'change-nth(%s)+change-header(%s: off)' "$MI5_PICKER_NTH_OFF" "$MI5_PICKER_HEADER"
+  else
+    : >"$1"
+    printf 'change-nth(%s)+change-header(%s: on)' "$MI5_PICKER_NTH_ON" "$MI5_PICKER_HEADER"
+  fi
+  # Reload so the list re-reads the flag: on = old rows not dimmed.
+  # MI5_PICKER_SHOW_OLD_FILE reaches this reload through fzf's environment.
+  printf '+reload-sync("%s" picker --list)' "$MI5_BIN"
+}
 
 mi5_picker_interactive() {
   if ! command -v fzf >/dev/null; then
@@ -244,8 +313,11 @@ mi5_picker_interactive() {
   # reload every second; it refreshes on the next real change or minute tick.
   # ponytail: 1 s poll runs gc + list each tick; have state writers POST on change if cost shows.
   # ponytail: random port, no retry on collision.
-  local port=$((RANDOM % 20000 + 20000)) refresher feed
+  local port=$((RANDOM % 20000 + 20000)) refresher feed toggle
   feed=$(mktemp)
+  toggle=$(mktemp -u)
+  # Read by mi5_picker_list (refresher, ctrl-x reload, ctrl-o reload).
+  export MI5_PICKER_SHOW_OLD_FILE=$toggle
   (
     last=$(mi5_picker_mask_age <<<"$rows")
     while sleep 1; do
@@ -262,14 +334,15 @@ mi5_picker_interactive() {
   ) &
   refresher=$!
   # shellcheck disable=SC2064
-  trap "kill $refresher 2>/dev/null; rm -f '$feed'" RETURN
+  trap "kill $refresher 2>/dev/null; rm -f '$feed' '$toggle'" RETURN
 
   selected=$(
     printf '%s\n' "$rows" |
       fzf "${MI5_PICKER_MATCH_FLAGS[@]}" --no-sort --ansi \
         --listen="$port" --track --id-nth=1 \
         --info=hidden \
-        --header='enter: jump  ctrl-x: kill pane' \
+        --header="$MI5_PICKER_HEADER: off" \
+        --bind "ctrl-o:transform(\"$MI5_BIN\" picker --toggle-old '$toggle')" \
         --bind "ctrl-x:execute(\"$MI5_BIN\" picker --kill {1})+reload(\"$MI5_BIN\" picker --list)"
   ) || return 0
 
@@ -282,6 +355,7 @@ mi5_picker() {
   case ${1:-} in
     --list) mi5_picker_list ;;
     --kill) mi5_picker_kill "${2:?pane id required}" ;;
+    --toggle-old) mi5_picker_toggle_old "${2:?flag file required}" ;;
     *) mi5_picker_interactive ;;
   esac
 }
