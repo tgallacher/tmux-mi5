@@ -1,6 +1,6 @@
 # Verify picker live refresh
 
-Status: ready-for-human
+Status: resolved
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # Verify notification from a live agent hook
 
-Status: ready-for-human
+Status: resolved
 
 ## Problem
 

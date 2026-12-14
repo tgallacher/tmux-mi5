@@ -1,4 +1,4 @@
-Status: needs-triage
+Status: resolved
 
 # Picker dims old done rows
 

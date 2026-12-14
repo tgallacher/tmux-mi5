@@ -1,6 +1,6 @@
 # Verify fresh TPM install from README alone
 
-Status: ready-for-human
+Status: resolved
 
 ## Problem
 

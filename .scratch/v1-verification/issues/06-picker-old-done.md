@@ -1,6 +1,6 @@
 # Verify picker Old done rows
 
-Status: ready-for-human
+Status: resolved
 
 ## Problem
 

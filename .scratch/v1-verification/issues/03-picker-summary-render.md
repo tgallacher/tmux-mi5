@@ -1,6 +1,6 @@
 # Verify picker row summary in a live popup
 
-Status: ready-for-human
+Status: resolved
 
 ## Problem
 

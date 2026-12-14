@@ -1,6 +1,6 @@
 # Verify picker popup run, jump and kill
 
-Status: ready-for-human
+Status: resolved
 
 ## Problem
 
