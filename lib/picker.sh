@@ -275,7 +275,7 @@ MI5_PICKER_NTH_OFF=3
 MI5_PICKER_NTH_ON=3..4
 MI5_PICKER_MATCH_FLAGS=(--delimiter=$'\t' --with-nth=2.. --nth="$MI5_PICKER_NTH_OFF" --tabstop=1)
 
-MI5_PICKER_HEADER='enter: jump  ctrl-x: kill pane  ctrl-o: include old sessions'
+MI5_PICKER_HEADER='esc: exit | enter: jump | ctrl-x: kill pane | ctrl-o: include old sessions'
 
 # Usage: mi5_picker_toggle_old <flag_file>
 # Flips the toggle (file present = on) and prints the fzf actions that apply it.
